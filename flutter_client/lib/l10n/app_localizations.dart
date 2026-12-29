@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_de.dart';
@@ -81,8 +81,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -90,9 +89,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -157,6 +154,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Settings'**
   String get navSettings;
+
+  /// No description provided for @navNowPlaying.
+  ///
+  /// In en, this message translates to:
+  /// **'Now Playing'**
+  String get navNowPlaying;
 
   /// No description provided for @navMore.
   ///
@@ -440,6 +443,18 @@ abstract class AppLocalizations {
   /// **'Back to Grid'**
   String get multiviewBackToGrid;
 
+  /// No description provided for @multiviewMute.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get multiviewMute;
+
+  /// No description provided for @multiviewUnmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get multiviewUnmute;
+
   /// No description provided for @multiviewRemove.
   ///
   /// In en, this message translates to:
@@ -674,6 +689,12 @@ abstract class AppLocalizations {
   /// **'Hold OK'**
   String get epgKeyHoldOk;
 
+  /// Label on the compact guide sync indicator (a small pill in the corner on TV/desktop) that replaces the full progress toast. percent is 0-100.
+  ///
+  /// In en, this message translates to:
+  /// **'Guide {percent}%'**
+  String epgSweepCompactLabel(int percent);
+
   /// No description provided for @epgSweepLoadingTitle.
   ///
   /// In en, this message translates to:
@@ -715,6 +736,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start from Beginning'**
   String get playerStartFromBeginning;
+
+  /// No description provided for @playerWatchLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Live'**
+  String get playerWatchLive;
+
+  /// No description provided for @dvrRecordingInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording in Progress'**
+  String get dvrRecordingInProgress;
+
+  /// No description provided for @dvrFinishing.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing recording…'**
+  String get dvrFinishing;
+
+  /// No description provided for @dvrStreamStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback of this recording stopped.'**
+  String get dvrStreamStopped;
 
   /// No description provided for @playerPlay.
   ///
@@ -967,6 +1012,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Display'**
   String get settingsSectionDisplay;
+
+  /// No description provided for @settingsSectionAndroidHomeScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Android TV home screen'**
+  String get settingsSectionAndroidHomeScreen;
+
+  /// No description provided for @settingsAndroidHomeWatchNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue Watching'**
+  String get settingsAndroidHomeWatchNext;
+
+  /// No description provided for @settingsAndroidHomeWatchNextHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Continue Watching, Up Next episodes included, as an M3U TV row on the home screen and in its Watch Next row, with progress bars.'**
+  String get settingsAndroidHomeWatchNextHint;
+
+  /// No description provided for @settingsAndroidHomeOnNow.
+  ///
+  /// In en, this message translates to:
+  /// **'On Now channel'**
+  String get settingsAndroidHomeOnNow;
+
+  /// No description provided for @settingsAndroidHomeOnNowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a home screen row of your Live TV channels and what\'s airing on them, in your Live TV sort order. Kept up to date while the app is closed.'**
+  String get settingsAndroidHomeOnNowHint;
+
+  /// No description provided for @settingsAndroidHomeSports.
+  ///
+  /// In en, this message translates to:
+  /// **'Sports channel'**
+  String get settingsAndroidHomeSports;
+
+  /// No description provided for @settingsAndroidHomeSportsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a home screen row of today\'s games that your channels carry, as Home\'s Sports row lists them.'**
+  String get settingsAndroidHomeSportsHint;
 
   /// No description provided for @settingsSectionFilters.
   ///
@@ -1430,6 +1517,132 @@ abstract class AppLocalizations {
   /// **'Auto-skip commercials'**
   String get settingsComskipAutoSkip;
 
+  /// No description provided for @settingsParentalControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Parental controls'**
+  String get settingsParentalControls;
+
+  /// No description provided for @settingsParentalControlsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide chosen categories behind a PIN'**
+  String get settingsParentalControlsSubtitle;
+
+  /// No description provided for @settingsParentalControlsEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock categories with a PIN'**
+  String get settingsParentalControlsEnabled;
+
+  /// No description provided for @settingsParentalControlsEnabledHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked categories are hidden everywhere in the app until the PIN is entered.'**
+  String get settingsParentalControlsEnabledHint;
+
+  /// No description provided for @settingsParentalControlsChangePin.
+  ///
+  /// In en, this message translates to:
+  /// **'Change PIN'**
+  String get settingsParentalControlsChangePin;
+
+  /// No description provided for @settingsParentalControlsAutoLockAdult.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock adult categories automatically'**
+  String get settingsParentalControlsAutoLockAdult;
+
+  /// No description provided for @settingsParentalControlsAutoLockAdultHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Categories named like 18+, XXX or Adults, new ones included'**
+  String get settingsParentalControlsAutoLockAdultHint;
+
+  /// No description provided for @settingsParentalControlsShowLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Show locked content'**
+  String get settingsParentalControlsShowLocked;
+
+  /// No description provided for @settingsParentalControlsShowLockedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Locks again when you leave the app or after 30 minutes without use'**
+  String get settingsParentalControlsShowLockedHint;
+
+  /// No description provided for @settingsParentalControlsLockedCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked categories'**
+  String get settingsParentalControlsLockedCategories;
+
+  /// No description provided for @settingsParentalControlsLockedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{None locked} =1{1 locked} other{{count} locked}}'**
+  String settingsParentalControlsLockedCount(int count);
+
+  /// No description provided for @settingsParentalControlsAutoLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked automatically'**
+  String get settingsParentalControlsAutoLocked;
+
+  /// No description provided for @settingsParentalControlsNoCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'No categories in this playlist'**
+  String get settingsParentalControlsNoCategories;
+
+  /// No description provided for @settingsParentalPinEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter PIN'**
+  String get settingsParentalPinEnter;
+
+  /// No description provided for @settingsParentalPinChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PIN'**
+  String get settingsParentalPinChoose;
+
+  /// No description provided for @settingsParentalPinRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat the PIN'**
+  String get settingsParentalPinRepeat;
+
+  /// No description provided for @settingsParentalPinHint.
+  ///
+  /// In en, this message translates to:
+  /// **'4 to 8 digits'**
+  String get settingsParentalPinHint;
+
+  /// No description provided for @settingsParentalPinWrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong PIN'**
+  String get settingsParentalPinWrong;
+
+  /// No description provided for @settingsParentalPinMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The PINs don\'t match'**
+  String get settingsParentalPinMismatch;
+
+  /// No description provided for @settingsParentalPinSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get settingsParentalPinSubmit;
+
+  /// No description provided for @settingsParentalPinLockedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes, plural, =1{Too many wrong PINs. Try again in 1 minute.} other{Too many wrong PINs. Try again in {minutes} minutes.}}'**
+  String settingsParentalPinLockedOut(int minutes);
+
   /// No description provided for @settingsDisconnectTitle.
   ///
   /// In en, this message translates to:
@@ -1586,11 +1799,101 @@ abstract class AppLocalizations {
   /// **'Version {version} is ready to install.'**
   String settingsAppUpdateNoticeBody(String version);
 
-  /// No description provided for @settingsAppViewRelease.
+  /// No description provided for @appUpdateTitle.
   ///
   /// In en, this message translates to:
-  /// **'View release'**
-  String get settingsAppViewRelease;
+  /// **'Update M3U TV'**
+  String get appUpdateTitle;
+
+  /// No description provided for @appUpdateInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Install update'**
+  String get appUpdateInstall;
+
+  /// No description provided for @appUpdateNoticeInstallBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} is ready. Select to download and install it.'**
+  String appUpdateNoticeInstallBody(String version);
+
+  /// No description provided for @appUpdatePermissionMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'To update itself, M3U TV needs permission to install apps. Open settings, allow M3U TV to install unknown apps, then come back here.'**
+  String get appUpdatePermissionMessage;
+
+  /// No description provided for @appUpdateOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get appUpdateOpenSettings;
+
+  /// No description provided for @appUpdateDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading version {version}...'**
+  String appUpdateDownloading(String version);
+
+  /// No description provided for @appUpdateProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{received} of {total} MB'**
+  String appUpdateProgress(String received, String total);
+
+  /// No description provided for @appUpdateProgressUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'{received} MB'**
+  String appUpdateProgressUnknown(String received);
+
+  /// No description provided for @appUpdateConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm the update when Android asks. M3U TV will close while it installs; open it again to use the new version.'**
+  String get appUpdateConfirm;
+
+  /// No description provided for @appUpdateRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get appUpdateRetry;
+
+  /// No description provided for @appUpdateDownloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The download failed. Check your connection and try again.'**
+  String get appUpdateDownloadFailed;
+
+  /// No description provided for @appUpdateChecksumFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The download didn\'t match the published checksum, so it was discarded. Try again.'**
+  String get appUpdateChecksumFailed;
+
+  /// No description provided for @appUpdateCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'The update was cancelled.'**
+  String get appUpdateCancelled;
+
+  /// No description provided for @appUpdateConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Android won\'t update this copy of M3U TV in place because it was installed from a different source (such as Google Play). Uninstall it, then install the latest version from GitHub.'**
+  String get appUpdateConflict;
+
+  /// No description provided for @appUpdateStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'There isn\'t enough free space to install the update.'**
+  String get appUpdateStorage;
+
+  /// No description provided for @appUpdateInstallFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The update couldn\'t be installed: {reason}'**
+  String appUpdateInstallFailed(String reason);
 
   /// No description provided for @settingsAppScanQr.
   ///
@@ -1651,12 +1954,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You\'re on the latest version'**
   String get settingsReleaseNotesUpToDate;
-
-  /// No description provided for @settingsReleaseNotesViewOnGithub.
-  ///
-  /// In en, this message translates to:
-  /// **'View all on GitHub'**
-  String get settingsReleaseNotesViewOnGithub;
 
   /// No description provided for @settingsReleaseNotesNoneForVersion.
   ///
@@ -1867,6 +2164,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Up next'**
   String get homeUpNext;
+
+  /// No description provided for @homeScreenOnNowChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'On Now'**
+  String get homeScreenOnNowChannel;
+
+  /// No description provided for @homeScreenOnNowDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'{channel} · {start} - {end}'**
+  String homeScreenOnNowDescription(String channel, String start, String end);
 
   /// No description provided for @continueWatchingItemUnavailable.
   ///
@@ -2792,6 +3101,18 @@ abstract class AppLocalizations {
   /// **'Exit full screen'**
   String get playerExitFullscreen;
 
+  /// No description provided for @playerMinimize.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get playerMinimize;
+
+  /// No description provided for @playerExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand'**
+  String get playerExpand;
+
   /// No description provided for @playerSeekUnavailableTranscoding.
   ///
   /// In en, this message translates to:
@@ -3350,6 +3671,30 @@ abstract class AppLocalizations {
   /// **'Press OK to preview'**
   String get settingsEpgPreviewPlaybackClickToPreview;
 
+  /// Settings row choosing how the background program guide sync shows its progress: a full toast, a compact indicator, or nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Guide sync progress'**
+  String get settingsGuideSyncIndicator;
+
+  /// No description provided for @settingsGuideSyncIndicatorFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full notification'**
+  String get settingsGuideSyncIndicatorFull;
+
+  /// No description provided for @settingsGuideSyncIndicatorCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get settingsGuideSyncIndicatorCompact;
+
+  /// No description provided for @settingsGuideSyncIndicatorOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get settingsGuideSyncIndicatorOff;
+
   /// No description provided for @settingsEpgPreviewDelay.
   ///
   /// In en, this message translates to:
@@ -3488,6 +3833,18 @@ abstract class AppLocalizations {
   /// **'Spotlight'**
   String get settingsHomeScreenStyleRich;
 
+  /// No description provided for @settingsMobileHomeSpotlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Home spotlight'**
+  String get settingsMobileHomeSpotlight;
+
+  /// No description provided for @settingsMobileHomeSpotlightSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe through featured titles at the top of Home'**
+  String get settingsMobileHomeSpotlightSubtitle;
+
   /// No description provided for @settingsSectionPlayer.
   ///
   /// In en, this message translates to:
@@ -3548,6 +3905,30 @@ abstract class AppLocalizations {
   /// **'Smooth out the comb lines on interlaced channels (such as 1080i and 576i). Uses more CPU.'**
   String get settingsDeinterlaceHint;
 
+  /// No description provided for @settingsSurroundSound.
+  ///
+  /// In en, this message translates to:
+  /// **'Surround sound (HDMI 5.1)'**
+  String get settingsSurroundSound;
+
+  /// No description provided for @settingsSurroundSoundHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Output up to 5.1 channels for a surround receiver connected over HDMI. Applies from the next stream you play.'**
+  String get settingsSurroundSoundHint;
+
+  /// No description provided for @settingsAudioPassthrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Dolby Digital and DTS passthrough'**
+  String get settingsAudioPassthrough;
+
+  /// No description provided for @settingsAudioPassthroughHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Send Dolby Digital and DTS to the receiver undecoded. The receiver then controls the volume, and other formats still play as PCM. Turn off if you hear no sound.'**
+  String get settingsAudioPassthroughHint;
+
   /// No description provided for @settingsHideOverlayOnStart.
   ///
   /// In en, this message translates to:
@@ -3559,6 +3940,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open streams on just the picture, without the controls and channel info. Press any button or tap the screen to show them.'**
   String get settingsHideOverlayOnStartHint;
+
+  /// No description provided for @settingsBackMinimizesPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Back minimizes the player'**
+  String get settingsBackMinimizesPlayer;
+
+  /// No description provided for @settingsBackMinimizesPlayerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Back shrinks playback to a floating window so you can keep browsing, instead of stopping it. Close the floating window to stop.'**
+  String get settingsBackMinimizesPlayerHint;
+
+  /// No description provided for @settingsLiveUpDownKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'Up and Down on live TV'**
+  String get settingsLiveUpDownKeys;
+
+  /// No description provided for @settingsLiveUpDownKeysShowControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the controls'**
+  String get settingsLiveUpDownKeysShowControls;
+
+  /// No description provided for @settingsLiveUpDownKeysChangeChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'Change channel (Up for next)'**
+  String get settingsLiveUpDownKeysChangeChannel;
+
+  /// No description provided for @settingsLiveUpDownKeysChangeChannelReversed.
+  ///
+  /// In en, this message translates to:
+  /// **'Change channel (Down for next)'**
+  String get settingsLiveUpDownKeysChangeChannelReversed;
 
   /// No description provided for @settingsBackgroundAudio.
   ///
@@ -3673,6 +4090,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Very Large'**
   String get settingsFontSizeVeryLarge;
+
+  /// No description provided for @settingsColorTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Color theme'**
+  String get settingsColorTheme;
+
+  /// No description provided for @settingsColorThemePreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get settingsColorThemePreview;
+
+  /// No description provided for @settingsColorThemePresets.
+  ///
+  /// In en, this message translates to:
+  /// **'Presets'**
+  String get settingsColorThemePresets;
+
+  /// No description provided for @settingsColorThemeTv.
+  ///
+  /// In en, this message translates to:
+  /// **'M3U TV'**
+  String get settingsColorThemeTv;
+
+  /// No description provided for @settingsColorThemeEditor.
+  ///
+  /// In en, this message translates to:
+  /// **'M3U Editor'**
+  String get settingsColorThemeEditor;
+
+  /// No description provided for @settingsColorThemeProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'M3U Proxy'**
+  String get settingsColorThemeProxy;
+
+  /// No description provided for @settingsColorThemeOled.
+  ///
+  /// In en, this message translates to:
+  /// **'OLED Black'**
+  String get settingsColorThemeOled;
+
+  /// No description provided for @settingsColorThemeDracula.
+  ///
+  /// In en, this message translates to:
+  /// **'Dracula'**
+  String get settingsColorThemeDracula;
+
+  /// No description provided for @settingsColorThemeCyberpunk.
+  ///
+  /// In en, this message translates to:
+  /// **'Cyberpunk'**
+  String get settingsColorThemeCyberpunk;
+
+  /// No description provided for @settingsColorPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary'**
+  String get settingsColorPrimary;
+
+  /// No description provided for @settingsColorIcons.
+  ///
+  /// In en, this message translates to:
+  /// **'Icons'**
+  String get settingsColorIcons;
+
+  /// No description provided for @settingsColorSecondary.
+  ///
+  /// In en, this message translates to:
+  /// **'Secondary'**
+  String get settingsColorSecondary;
+
+  /// No description provided for @settingsColorSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected'**
+  String get settingsColorSelected;
+
+  /// No description provided for @settingsColorSurface.
+  ///
+  /// In en, this message translates to:
+  /// **'Surface'**
+  String get settingsColorSurface;
+
+  /// No description provided for @settingsColorCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Card'**
+  String get settingsColorCard;
 
   /// No description provided for @personDetailsFilmography.
   ///
@@ -4196,6 +4703,17 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 channel} other{{count} channels}}'**
   String sportsChannelCount(int count);
 
+  /// No description provided for @playerSportsScore.
+  ///
+  /// In en, this message translates to:
+  /// **'{firstTeam} {firstScore} - {secondScore} {secondTeam}'**
+  String playerSportsScore(
+    String firstTeam,
+    String firstScore,
+    String secondScore,
+    String secondTeam,
+  );
+
   /// No description provided for @sportsNoChannel.
   ///
   /// In en, this message translates to:
@@ -4669,6 +5187,222 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open M3U TV on your iPhone to sign in.'**
   String get carPlaySignInHint;
+
+  /// No description provided for @homeSpotlightMoreInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'More info'**
+  String get homeSpotlightMoreInfo;
+
+  /// No description provided for @subtitleStyleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle style'**
+  String get subtitleStyleTitle;
+
+  /// No description provided for @settingsSubtitleStyleSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Size, color, edge, background and position'**
+  String get settingsSubtitleStyleSubtitle;
+
+  /// No description provided for @subtitleStyleSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get subtitleStyleSize;
+
+  /// No description provided for @subtitleStyleTextColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Text color'**
+  String get subtitleStyleTextColor;
+
+  /// No description provided for @subtitleStyleTextOpacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Text opacity'**
+  String get subtitleStyleTextOpacity;
+
+  /// No description provided for @subtitleStyleWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Weight'**
+  String get subtitleStyleWeight;
+
+  /// No description provided for @subtitleStyleWeightRegular.
+  ///
+  /// In en, this message translates to:
+  /// **'Regular'**
+  String get subtitleStyleWeightRegular;
+
+  /// No description provided for @subtitleStyleWeightBold.
+  ///
+  /// In en, this message translates to:
+  /// **'Bold'**
+  String get subtitleStyleWeightBold;
+
+  /// No description provided for @subtitleStyleEdge.
+  ///
+  /// In en, this message translates to:
+  /// **'Edge'**
+  String get subtitleStyleEdge;
+
+  /// No description provided for @subtitleStyleEdgeOutline.
+  ///
+  /// In en, this message translates to:
+  /// **'Outline'**
+  String get subtitleStyleEdgeOutline;
+
+  /// No description provided for @subtitleStyleEdgeShadow.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop shadow'**
+  String get subtitleStyleEdgeShadow;
+
+  /// No description provided for @subtitleStyleEdgeNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get subtitleStyleEdgeNone;
+
+  /// No description provided for @subtitleStyleBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Background'**
+  String get subtitleStyleBackground;
+
+  /// No description provided for @subtitleStyleBackgroundOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get subtitleStyleBackgroundOff;
+
+  /// No description provided for @subtitleStyleBackgroundColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Background color'**
+  String get subtitleStyleBackgroundColor;
+
+  /// No description provided for @subtitleStylePosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Position'**
+  String get subtitleStylePosition;
+
+  /// No description provided for @subtitleStylePositionDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get subtitleStylePositionDefault;
+
+  /// No description provided for @subtitleStyleColorWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'White'**
+  String get subtitleStyleColorWhite;
+
+  /// No description provided for @subtitleStyleColorYellow.
+  ///
+  /// In en, this message translates to:
+  /// **'Yellow'**
+  String get subtitleStyleColorYellow;
+
+  /// No description provided for @subtitleStyleColorCyan.
+  ///
+  /// In en, this message translates to:
+  /// **'Cyan'**
+  String get subtitleStyleColorCyan;
+
+  /// No description provided for @subtitleStyleColorGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Green'**
+  String get subtitleStyleColorGreen;
+
+  /// No description provided for @subtitleStyleColorBlack.
+  ///
+  /// In en, this message translates to:
+  /// **'Black'**
+  String get subtitleStyleColorBlack;
+
+  /// No description provided for @subtitleStyleColorGray.
+  ///
+  /// In en, this message translates to:
+  /// **'Gray'**
+  String get subtitleStyleColorGray;
+
+  /// No description provided for @subtitleStyleReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get subtitleStyleReset;
+
+  /// No description provided for @subtitleStyleDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get subtitleStyleDone;
+
+  /// No description provided for @subtitleStyleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For text subtitles. Styled subtitles (ASS) keep their own look and take only the size. Reset goes back to the player\'s own look.'**
+  String get subtitleStyleHint;
+
+  /// No description provided for @subtitleStylePreviewSample.
+  ///
+  /// In en, this message translates to:
+  /// **'This is how your subtitles will look.'**
+  String get subtitleStylePreviewSample;
+
+  /// No description provided for @subtitleStylePercent.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}%'**
+  String subtitleStylePercent(int percent);
+
+  /// No description provided for @subtitleStylePositionRaised.
+  ///
+  /// In en, this message translates to:
+  /// **'+{percent}%'**
+  String subtitleStylePositionRaised(int percent);
+
+  /// No description provided for @subtitleStyleColorLightGray.
+  ///
+  /// In en, this message translates to:
+  /// **'Light gray'**
+  String get subtitleStyleColorLightGray;
+
+  /// No description provided for @subtitleStyleColorDarkGray.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark gray'**
+  String get subtitleStyleColorDarkGray;
+
+  /// No description provided for @subtitleStyleColorOrange.
+  ///
+  /// In en, this message translates to:
+  /// **'Orange'**
+  String get subtitleStyleColorOrange;
+
+  /// No description provided for @subtitleStyleColorRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Red'**
+  String get subtitleStyleColorRed;
+
+  /// No description provided for @subtitleStyleColorMagenta.
+  ///
+  /// In en, this message translates to:
+  /// **'Magenta'**
+  String get subtitleStyleColorMagenta;
+
+  /// No description provided for @subtitleStyleColorBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue'**
+  String get subtitleStyleColorBlue;
 }
 
 class _AppLocalizationsDelegate

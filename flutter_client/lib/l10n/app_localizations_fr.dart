@@ -36,6 +36,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get navSettings => 'Paramètres';
 
   @override
+  String get navNowPlaying => 'En cours de lecture';
+
+  @override
   String get navMore => 'Plus';
 
   @override
@@ -195,6 +198,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get multiviewBackToGrid => 'Retour à la grille';
 
   @override
+  String get multiviewMute => 'Couper le son';
+
+  @override
+  String get multiviewUnmute => 'Réactiver le son';
+
+  @override
   String get multiviewRemove => 'Retirer de Multivue';
 
   @override
@@ -333,6 +342,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get epgKeyHoldOk => 'Maintenir OK';
 
   @override
+  String epgSweepCompactLabel(int percent) {
+    return 'Guide $percent %';
+  }
+
+  @override
   String get epgSweepLoadingTitle => 'Chargement du guide des programmes';
 
   @override
@@ -356,6 +370,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get playerStartFromBeginning => 'Recommencer depuis le début';
+
+  @override
+  String get playerWatchLive => 'Regarder en direct';
+
+  @override
+  String get dvrRecordingInProgress => 'Enregistrement en cours';
+
+  @override
+  String get dvrFinishing => 'Finalisation de l’enregistrement…';
+
+  @override
+  String get dvrStreamStopped =>
+      'La lecture de cet enregistrement s’est arrêtée.';
 
   @override
   String get playerPlay => 'Lire';
@@ -486,6 +513,30 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsSectionDisplay => 'Affichage';
+
+  @override
+  String get settingsSectionAndroidHomeScreen => 'Écran d\'accueil Android TV';
+
+  @override
+  String get settingsAndroidHomeWatchNext => 'Reprendre la lecture';
+
+  @override
+  String get settingsAndroidHomeWatchNextHint =>
+      'Affiche Reprendre la lecture, épisodes suivants compris, comme rangée M3U TV sur l\'écran d\'accueil et dans sa rangée À regarder ensuite, avec des barres de progression.';
+
+  @override
+  String get settingsAndroidHomeOnNow => 'Chaîne En ce moment';
+
+  @override
+  String get settingsAndroidHomeOnNowHint =>
+      'Ajoute à l\'écran d\'accueil une rangée avec vos chaînes TV en direct et ce qu\'elles diffusent, dans votre ordre de tri TV en direct. Mise à jour même lorsque l\'app est fermée.';
+
+  @override
+  String get settingsAndroidHomeSports => 'Chaîne Sports';
+
+  @override
+  String get settingsAndroidHomeSportsHint =>
+      'Ajoute à l\'écran d\'accueil une rangée avec les matchs du jour diffusés par vos chaînes, comme la rangée Sports de l\'accueil.';
 
   @override
   String get settingsSectionFilters => 'Filtres';
@@ -776,6 +827,101 @@ class AppLocalizationsFr extends AppLocalizations {
       'Ignorer automatiquement les publicités';
 
   @override
+  String get settingsParentalControls => 'Contrôle parental';
+
+  @override
+  String get settingsParentalControlsSubtitle =>
+      'Masquer les catégories choisies derrière un code PIN';
+
+  @override
+  String get settingsParentalControlsEnabled =>
+      'Verrouiller des catégories avec un code PIN';
+
+  @override
+  String get settingsParentalControlsEnabledHint =>
+      'Les catégories verrouillées sont masquées dans toute l\'application jusqu\'à la saisie du code PIN.';
+
+  @override
+  String get settingsParentalControlsChangePin => 'Modifier le code PIN';
+
+  @override
+  String get settingsParentalControlsAutoLockAdult =>
+      'Verrouiller automatiquement les catégories pour adultes';
+
+  @override
+  String get settingsParentalControlsAutoLockAdultHint =>
+      'Catégories nommées comme 18+, XXX ou Adults, nouvelles comprises';
+
+  @override
+  String get settingsParentalControlsShowLocked =>
+      'Afficher le contenu verrouillé';
+
+  @override
+  String get settingsParentalControlsShowLockedHint =>
+      'Se reverrouille quand vous quittez l\'application ou après 30 minutes d\'inactivité';
+
+  @override
+  String get settingsParentalControlsLockedCategories =>
+      'Catégories verrouillées';
+
+  @override
+  String settingsParentalControlsLockedCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString verrouillées',
+      one: '1 verrouillée',
+      zero: 'Aucune verrouillée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsParentalControlsAutoLocked =>
+      'Verrouillée automatiquement';
+
+  @override
+  String get settingsParentalControlsNoCategories =>
+      'Aucune catégorie dans cette playlist';
+
+  @override
+  String get settingsParentalPinEnter => 'Saisissez le code PIN';
+
+  @override
+  String get settingsParentalPinChoose => 'Choisissez un code PIN';
+
+  @override
+  String get settingsParentalPinRepeat => 'Confirmez le code PIN';
+
+  @override
+  String get settingsParentalPinHint => '4 à 8 chiffres';
+
+  @override
+  String get settingsParentalPinWrong => 'Code PIN incorrect';
+
+  @override
+  String get settingsParentalPinMismatch =>
+      'Les codes PIN ne correspondent pas';
+
+  @override
+  String get settingsParentalPinSubmit => 'OK';
+
+  @override
+  String settingsParentalPinLockedOut(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'Trop de codes PIN incorrects. Réessayez dans $minutes minutes.',
+      one: 'Trop de codes PIN incorrects. Réessayez dans 1 minute.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get settingsDisconnectTitle => 'Se déconnecter ?';
 
   @override
@@ -865,7 +1011,68 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get settingsAppViewRelease => 'Voir la version';
+  String get appUpdateTitle => 'Mettre à jour M3U TV';
+
+  @override
+  String get appUpdateInstall => 'Installer la mise à jour';
+
+  @override
+  String appUpdateNoticeInstallBody(String version) {
+    return 'La version $version est prête. Sélectionnez pour la télécharger et l\'installer.';
+  }
+
+  @override
+  String get appUpdatePermissionMessage =>
+      'Pour se mettre à jour, M3U TV a besoin de l\'autorisation d\'installer des applications. Ouvrez les paramètres, autorisez M3U TV à installer des applications inconnues, puis revenez ici.';
+
+  @override
+  String get appUpdateOpenSettings => 'Ouvrir les paramètres';
+
+  @override
+  String appUpdateDownloading(String version) {
+    return 'Téléchargement de la version $version...';
+  }
+
+  @override
+  String appUpdateProgress(String received, String total) {
+    return '$received sur $total Mo';
+  }
+
+  @override
+  String appUpdateProgressUnknown(String received) {
+    return '$received Mo';
+  }
+
+  @override
+  String get appUpdateConfirm =>
+      'Confirmez la mise à jour quand Android le demande. M3U TV se fermera pendant l\'installation ; rouvrez-la pour utiliser la nouvelle version.';
+
+  @override
+  String get appUpdateRetry => 'Réessayer';
+
+  @override
+  String get appUpdateDownloadFailed =>
+      'Le téléchargement a échoué. Vérifiez votre connexion et réessayez.';
+
+  @override
+  String get appUpdateChecksumFailed =>
+      'Le téléchargement ne correspondait pas à la somme de contrôle publiée et a été supprimé. Réessayez.';
+
+  @override
+  String get appUpdateCancelled => 'La mise à jour a été annulée.';
+
+  @override
+  String get appUpdateConflict =>
+      'Android ne mettra pas à jour cette copie de M3U TV, car elle a été installée depuis une autre source (comme Google Play). Désinstallez-la, puis installez la dernière version depuis GitHub.';
+
+  @override
+  String get appUpdateStorage =>
+      'Il n\'y a pas assez d\'espace libre pour installer la mise à jour.';
+
+  @override
+  String appUpdateInstallFailed(String reason) {
+    return 'Impossible d\'installer la mise à jour : $reason';
+  }
 
   @override
   String get settingsAppScanQr => 'Scanner pour ouvrir sur votre téléphone';
@@ -902,9 +1109,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get settingsReleaseNotesUpToDate =>
       'Vous utilisez la dernière version';
-
-  @override
-  String get settingsReleaseNotesViewOnGithub => 'Tout voir sur GitHub';
 
   @override
   String get settingsReleaseNotesNoneForVersion =>
@@ -1043,6 +1247,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get homeUpNext => 'À suivre';
+
+  @override
+  String get homeScreenOnNowChannel => 'En ce moment';
+
+  @override
+  String homeScreenOnNowDescription(String channel, String start, String end) {
+    return '$channel · $start - $end';
+  }
 
   @override
   String get continueWatchingItemUnavailable =>
@@ -1594,6 +1806,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get playerExitFullscreen => 'Quitter le plein écran';
 
   @override
+  String get playerMinimize => 'Réduire';
+
+  @override
+  String get playerExpand => 'Agrandir';
+
+  @override
   String get playerSeekUnavailableTranscoding =>
       'La recherche n\'est pas disponible pendant le transcodage';
 
@@ -1953,6 +2171,19 @@ class AppLocalizationsFr extends AppLocalizations {
       'Appuyer sur OK pour prévisualiser';
 
   @override
+  String get settingsGuideSyncIndicator =>
+      'Progression de la synchronisation du guide';
+
+  @override
+  String get settingsGuideSyncIndicatorFull => 'Notification complète';
+
+  @override
+  String get settingsGuideSyncIndicatorCompact => 'Compacte';
+
+  @override
+  String get settingsGuideSyncIndicatorOff => 'Désactivée';
+
+  @override
   String get settingsEpgPreviewDelay => 'Délai de l\'aperçu';
 
   @override
@@ -2024,6 +2255,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsHomeScreenStyleRich => 'Spotlight';
 
   @override
+  String get settingsMobileHomeSpotlight => 'Vedette de l\'accueil';
+
+  @override
+  String get settingsMobileHomeSpotlightSubtitle =>
+      'Faites défiler des titres en vedette en haut de l\'accueil';
+
+  @override
   String get settingsSectionPlayer => 'Lecteur';
 
   @override
@@ -2058,12 +2296,48 @@ class AppLocalizationsFr extends AppLocalizations {
       'Atténue les lignes en peigne des chaînes entrelacées (comme 1080i et 576i). Utilise davantage le processeur.';
 
   @override
+  String get settingsSurroundSound => 'Son surround (HDMI 5.1)';
+
+  @override
+  String get settingsSurroundSoundHint =>
+      'Envoie jusqu\'à 5.1 canaux à un ampli surround connecté en HDMI. S\'applique à partir de la prochaine lecture.';
+
+  @override
+  String get settingsAudioPassthrough =>
+      'Transmission directe Dolby Digital et DTS';
+
+  @override
+  String get settingsAudioPassthroughHint =>
+      'Envoie le Dolby Digital et le DTS à l\'ampli sans les décoder. L\'ampli gère alors le volume, et les autres formats sont toujours lus en PCM. Désactivez-la si vous n\'entendez aucun son.';
+
+  @override
   String get settingsHideOverlayOnStart =>
       'Masquer l\'overlay du lecteur au démarrage';
 
   @override
   String get settingsHideOverlayOnStartHint =>
       'Les flux s\'ouvrent uniquement sur l\'image, sans les commandes ni les infos de la chaîne. Appuyez sur n\'importe quel bouton ou touchez l\'écran pour les afficher.';
+
+  @override
+  String get settingsBackMinimizesPlayer => 'Retour réduit le lecteur';
+
+  @override
+  String get settingsBackMinimizesPlayerHint =>
+      'Retour réduit la lecture dans une fenêtre flottante pour continuer à naviguer, au lieu de l\'arrêter. Fermez la fenêtre flottante pour l\'arrêter.';
+
+  @override
+  String get settingsLiveUpDownKeys => 'Haut et bas en télévision en direct';
+
+  @override
+  String get settingsLiveUpDownKeysShowControls => 'Afficher les commandes';
+
+  @override
+  String get settingsLiveUpDownKeysChangeChannel =>
+      'Changer de chaîne (haut pour la suivante)';
+
+  @override
+  String get settingsLiveUpDownKeysChangeChannelReversed =>
+      'Changer de chaîne (bas pour la suivante)';
 
   @override
   String get settingsBackgroundAudio => 'Audio en arrière-plan';
@@ -2127,6 +2401,51 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsFontSizeVeryLarge => 'Très grand';
+
+  @override
+  String get settingsColorTheme => 'Thème de couleurs';
+
+  @override
+  String get settingsColorThemePreview => 'Aperçu';
+
+  @override
+  String get settingsColorThemePresets => 'Préréglages';
+
+  @override
+  String get settingsColorThemeTv => 'M3U TV';
+
+  @override
+  String get settingsColorThemeEditor => 'M3U Editor';
+
+  @override
+  String get settingsColorThemeProxy => 'M3U Proxy';
+
+  @override
+  String get settingsColorThemeOled => 'Noir OLED';
+
+  @override
+  String get settingsColorThemeDracula => 'Dracula';
+
+  @override
+  String get settingsColorThemeCyberpunk => 'Cyberpunk';
+
+  @override
+  String get settingsColorPrimary => 'Principale';
+
+  @override
+  String get settingsColorIcons => 'Icônes';
+
+  @override
+  String get settingsColorSecondary => 'Secondaire';
+
+  @override
+  String get settingsColorSelected => 'Sélectionné';
+
+  @override
+  String get settingsColorSurface => 'Surface';
+
+  @override
+  String get settingsColorCard => 'Carte';
 
   @override
   String get personDetailsFilmography => 'Filmographie';
@@ -2428,6 +2747,16 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String playerSportsScore(
+    String firstTeam,
+    String firstScore,
+    String secondScore,
+    String secondTeam,
+  ) {
+    return '$firstTeam $firstScore - $secondScore $secondTeam';
+  }
+
+  @override
   String get sportsNoChannel => 'Aucune chaîne';
 
   @override
@@ -2707,4 +3036,119 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get carPlaySignInHint =>
       'Ouvrez M3U TV sur votre iPhone pour vous connecter.';
+
+  @override
+  String get homeSpotlightMoreInfo => 'Plus d\'infos';
+
+  @override
+  String get subtitleStyleTitle => 'Style des sous-titres';
+
+  @override
+  String get settingsSubtitleStyleSubtitle =>
+      'Taille, couleur, contour, arrière-plan et position';
+
+  @override
+  String get subtitleStyleSize => 'Taille';
+
+  @override
+  String get subtitleStyleTextColor => 'Couleur du texte';
+
+  @override
+  String get subtitleStyleTextOpacity => 'Opacité du texte';
+
+  @override
+  String get subtitleStyleWeight => 'Graisse';
+
+  @override
+  String get subtitleStyleWeightRegular => 'Normal';
+
+  @override
+  String get subtitleStyleWeightBold => 'Gras';
+
+  @override
+  String get subtitleStyleEdge => 'Contour';
+
+  @override
+  String get subtitleStyleEdgeOutline => 'Contour';
+
+  @override
+  String get subtitleStyleEdgeShadow => 'Ombre portée';
+
+  @override
+  String get subtitleStyleEdgeNone => 'Aucun';
+
+  @override
+  String get subtitleStyleBackground => 'Arrière-plan';
+
+  @override
+  String get subtitleStyleBackgroundOff => 'Désactivé';
+
+  @override
+  String get subtitleStyleBackgroundColor => 'Couleur de l\'arrière-plan';
+
+  @override
+  String get subtitleStylePosition => 'Position';
+
+  @override
+  String get subtitleStylePositionDefault => 'Par défaut';
+
+  @override
+  String get subtitleStyleColorWhite => 'Blanc';
+
+  @override
+  String get subtitleStyleColorYellow => 'Jaune';
+
+  @override
+  String get subtitleStyleColorCyan => 'Cyan';
+
+  @override
+  String get subtitleStyleColorGreen => 'Vert';
+
+  @override
+  String get subtitleStyleColorBlack => 'Noir';
+
+  @override
+  String get subtitleStyleColorGray => 'Gris';
+
+  @override
+  String get subtitleStyleReset => 'Réinitialiser';
+
+  @override
+  String get subtitleStyleDone => 'Terminé';
+
+  @override
+  String get subtitleStyleHint =>
+      'Pour les sous-titres texte. Les sous-titres stylisés (ASS) gardent leur propre apparence et ne prennent que la taille. Réinitialiser revient à l\'apparence du lecteur.';
+
+  @override
+  String get subtitleStylePreviewSample =>
+      'Voici à quoi ressembleront vos sous-titres.';
+
+  @override
+  String subtitleStylePercent(int percent) {
+    return '$percent %';
+  }
+
+  @override
+  String subtitleStylePositionRaised(int percent) {
+    return '+$percent %';
+  }
+
+  @override
+  String get subtitleStyleColorLightGray => 'Gris clair';
+
+  @override
+  String get subtitleStyleColorDarkGray => 'Gris foncé';
+
+  @override
+  String get subtitleStyleColorOrange => 'Orange';
+
+  @override
+  String get subtitleStyleColorRed => 'Rouge';
+
+  @override
+  String get subtitleStyleColorMagenta => 'Magenta';
+
+  @override
+  String get subtitleStyleColorBlue => 'Bleu';
 }

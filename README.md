@@ -18,8 +18,8 @@ Cross-platform TV front-end player for the [M3U Editor web app](https://github.c
 | iOS / iPadOS | [.ipa (sideload)](https://github.com/m3ue/m3u-tv/releases/latest) |
 | Apple TV (tvOS) | [.ipa (sideload)](https://github.com/m3ue/m3u-tv/releases/latest) |
 | macOS | [.dmg (Apple Silicon + Intel)](https://github.com/m3ue/m3u-tv/releases/latest) |
-| Linux | [portable .zip](https://github.com/m3ue/m3u-tv/releases/latest) |
-| Windows | [installer .exe](https://github.com/m3ue/m3u-tv/releases/latest) &middot; [portable .zip](https://github.com/m3ue/m3u-tv/releases/latest) &middot; Microsoft Store |
+| Linux (x86_64) | [AppImage](https://github.com/m3ue/m3u-tv/releases/latest) &middot; [.deb](https://github.com/m3ue/m3u-tv/releases/latest) &middot; [Flatpak](https://github.com/m3ue/m3u-tv/releases/latest) &middot; [portable .zip](https://github.com/m3ue/m3u-tv/releases/latest) |
+| Windows | [installer .exe](https://github.com/m3ue/m3u-tv/releases/latest) &middot; [portable .zip](https://github.com/m3ue/m3u-tv/releases/latest) &middot; [Microsoft Store](https://apps.microsoft.com/detail/9p2pbhq4xz1l?referrer=appbadge&cid=github) |
 
 **NOTE:** Release assets are versioned (`m3u-tv-v<version>-<platform>.<ext>`), so each row links to the latest release page rather than a fixed-name download.
 
@@ -169,7 +169,7 @@ flutter test
 
 tvOS builds use [flutter-tvos](https://github.com/fluttertv/flutter-tvos) — a drop-in companion CLI that targets tvOS instead of iOS. Install it once, alongside your normal Flutter SDK.
 
-**Install flutter-tvos** (one-time, version 1.12.0 / Flutter 3.50.0):
+**Install flutter-tvos** (one-time, version 1.13.2 / Flutter 3.50.2):
 
 ```bash
 git clone https://github.com/fluttertv/flutter-tvos.git ~/flutter-tvos

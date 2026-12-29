@@ -36,6 +36,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navSettings => '设置';
 
   @override
+  String get navNowPlaying => '正在播放';
+
+  @override
   String get navMore => '更多';
 
   @override
@@ -187,6 +190,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get multiviewBackToGrid => '返回网格';
 
   @override
+  String get multiviewMute => '静音';
+
+  @override
+  String get multiviewUnmute => '取消静音';
+
+  @override
   String get multiviewRemove => '从多画面移除';
 
   @override
@@ -324,6 +333,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get epgKeyHoldOk => '长按确定';
 
   @override
+  String epgSweepCompactLabel(int percent) {
+    return '节目指南 $percent%';
+  }
+
+  @override
   String get epgSweepLoadingTitle => '正在加载节目指南';
 
   @override
@@ -347,6 +361,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get playerStartFromBeginning => '从头开始';
+
+  @override
+  String get playerWatchLive => '观看直播';
+
+  @override
+  String get dvrRecordingInProgress => '正在录制';
+
+  @override
+  String get dvrFinishing => '正在完成录制…';
+
+  @override
+  String get dvrStreamStopped => '此录制内容的播放已停止。';
 
   @override
   String get playerPlay => '播放';
@@ -477,6 +503,30 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsSectionDisplay => '显示';
+
+  @override
+  String get settingsSectionAndroidHomeScreen => 'Android TV 主屏幕';
+
+  @override
+  String get settingsAndroidHomeWatchNext => '继续观看';
+
+  @override
+  String get settingsAndroidHomeWatchNextHint =>
+      '在主屏幕上以 M3U TV 行的形式显示继续观看（包括即将播放的剧集），同时显示在“接下来观看”行中，并带有进度条。';
+
+  @override
+  String get settingsAndroidHomeOnNow => '“正在播出”频道';
+
+  @override
+  String get settingsAndroidHomeOnNowHint =>
+      '在主屏幕添加一行，按你的直播电视排序显示直播频道及其正在播出的节目。应用关闭时也会保持更新。';
+
+  @override
+  String get settingsAndroidHomeSports => '体育频道';
+
+  @override
+  String get settingsAndroidHomeSportsHint =>
+      '在主屏幕添加一行，显示你的频道今天转播的比赛，与首页的体育行一致。';
 
   @override
   String get settingsSectionFilters => '筛选';
@@ -740,6 +790,89 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsComskipAutoSkip => '自动跳过广告';
 
   @override
+  String get settingsParentalControls => '家长控制';
+
+  @override
+  String get settingsParentalControlsSubtitle => '用 PIN 码隐藏所选分类';
+
+  @override
+  String get settingsParentalControlsEnabled => '用 PIN 码锁定分类';
+
+  @override
+  String get settingsParentalControlsEnabledHint => '锁定的分类在整个应用中隐藏，直到输入 PIN 码。';
+
+  @override
+  String get settingsParentalControlsChangePin => '更改 PIN 码';
+
+  @override
+  String get settingsParentalControlsAutoLockAdult => '自动锁定成人分类';
+
+  @override
+  String get settingsParentalControlsAutoLockAdultHint =>
+      '名称类似 18+、XXX 或 Adults 的分类，包括新增的分类';
+
+  @override
+  String get settingsParentalControlsShowLocked => '显示锁定内容';
+
+  @override
+  String get settingsParentalControlsShowLockedHint => '离开应用或 30 分钟未使用后会重新锁定';
+
+  @override
+  String get settingsParentalControlsLockedCategories => '锁定的分类';
+
+  @override
+  String settingsParentalControlsLockedCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已锁定 $countString 个',
+      zero: '未锁定任何分类',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsParentalControlsAutoLocked => '已自动锁定';
+
+  @override
+  String get settingsParentalControlsNoCategories => '此播放列表中没有分类';
+
+  @override
+  String get settingsParentalPinEnter => '输入 PIN 码';
+
+  @override
+  String get settingsParentalPinChoose => '设置 PIN 码';
+
+  @override
+  String get settingsParentalPinRepeat => '再次输入 PIN 码';
+
+  @override
+  String get settingsParentalPinHint => '4 到 8 位数字';
+
+  @override
+  String get settingsParentalPinWrong => 'PIN 码错误';
+
+  @override
+  String get settingsParentalPinMismatch => '两次输入的 PIN 码不一致';
+
+  @override
+  String get settingsParentalPinSubmit => '确定';
+
+  @override
+  String settingsParentalPinLockedOut(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'PIN 码错误次数过多，请在 $minutes 分钟后重试。',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get settingsDisconnectTitle => '断开连接？';
 
   @override
@@ -828,7 +961,65 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsAppViewRelease => '查看版本';
+  String get appUpdateTitle => '更新 M3U TV';
+
+  @override
+  String get appUpdateInstall => '安装更新';
+
+  @override
+  String appUpdateNoticeInstallBody(String version) {
+    return '版本 $version 已就绪。选择以下载并安装。';
+  }
+
+  @override
+  String get appUpdatePermissionMessage =>
+      'M3U TV 需要安装应用的权限才能自我更新。请打开设置，允许 M3U TV 安装未知应用，然后返回此处。';
+
+  @override
+  String get appUpdateOpenSettings => '打开设置';
+
+  @override
+  String appUpdateDownloading(String version) {
+    return '正在下载版本 $version...';
+  }
+
+  @override
+  String appUpdateProgress(String received, String total) {
+    return '$received / $total MB';
+  }
+
+  @override
+  String appUpdateProgressUnknown(String received) {
+    return '$received MB';
+  }
+
+  @override
+  String get appUpdateConfirm =>
+      '在 Android 提示时确认更新。安装期间 M3U TV 将关闭；完成后重新打开即可使用新版本。';
+
+  @override
+  String get appUpdateRetry => '重试';
+
+  @override
+  String get appUpdateDownloadFailed => '下载失败。请检查网络连接后重试。';
+
+  @override
+  String get appUpdateChecksumFailed => '下载内容与发布的校验和不符，已丢弃。请重试。';
+
+  @override
+  String get appUpdateCancelled => '更新已取消。';
+
+  @override
+  String get appUpdateConflict =>
+      '此 M3U TV 是从其他来源（例如 Google Play）安装的，Android 无法直接更新。请先卸载，再从 GitHub 安装最新版本。';
+
+  @override
+  String get appUpdateStorage => '可用空间不足，无法安装更新。';
+
+  @override
+  String appUpdateInstallFailed(String reason) {
+    return '无法安装更新：$reason';
+  }
 
   @override
   String get settingsAppScanQr => '扫描以在手机上打开';
@@ -863,9 +1054,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsReleaseNotesUpToDate => '你使用的是最新版本';
-
-  @override
-  String get settingsReleaseNotesViewOnGithub => '在 GitHub 上查看全部';
 
   @override
   String get settingsReleaseNotesNoneForVersion => '此版本没有说明。';
@@ -988,6 +1176,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeUpNext => '即将播放';
+
+  @override
+  String get homeScreenOnNowChannel => '正在播出';
+
+  @override
+  String homeScreenOnNowDescription(String channel, String start, String end) {
+    return '$channel · $start - $end';
+  }
 
   @override
   String get continueWatchingItemUnavailable => '该内容已不可用';
@@ -1521,6 +1717,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playerExitFullscreen => '退出全屏';
 
   @override
+  String get playerMinimize => '最小化';
+
+  @override
+  String get playerExpand => '放大';
+
+  @override
   String get playerSeekUnavailableTranscoding => '转码时无法跳转进度';
 
   @override
@@ -1868,6 +2070,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsEpgPreviewPlaybackClickToPreview => '按 OK 键预览';
 
   @override
+  String get settingsGuideSyncIndicator => '节目指南同步进度';
+
+  @override
+  String get settingsGuideSyncIndicatorFull => '完整通知';
+
+  @override
+  String get settingsGuideSyncIndicatorCompact => '紧凑';
+
+  @override
+  String get settingsGuideSyncIndicatorOff => '关闭';
+
+  @override
   String get settingsEpgPreviewDelay => '预览延迟';
 
   @override
@@ -1939,6 +2153,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsHomeScreenStyleRich => '聚光灯';
 
   @override
+  String get settingsMobileHomeSpotlight => '首页聚光灯';
+
+  @override
+  String get settingsMobileHomeSpotlightSubtitle => '在首页顶部滑动浏览精选内容';
+
+  @override
   String get settingsSectionPlayer => '播放器';
 
   @override
@@ -1971,11 +2191,44 @@ class AppLocalizationsZh extends AppLocalizations {
       '消除隔行扫描频道（如 1080i 和 576i）的梳状条纹。会占用更多 CPU。';
 
   @override
+  String get settingsSurroundSound => '环绕声（HDMI 5.1）';
+
+  @override
+  String get settingsSurroundSoundHint =>
+      '向通过 HDMI 连接的环绕声功放输出最多 5.1 声道。从下一次播放开始生效。';
+
+  @override
+  String get settingsAudioPassthrough => 'Dolby Digital 和 DTS 直通';
+
+  @override
+  String get settingsAudioPassthroughHint =>
+      '将 Dolby Digital 和 DTS 不经解码直接发送到功放。此时由功放控制音量，其他格式仍以 PCM 播放。如果没有声音，请关闭此选项。';
+
+  @override
   String get settingsHideOverlayOnStart => '开始播放时隐藏播放器叠加层';
 
   @override
   String get settingsHideOverlayOnStartHint =>
       '播放开始时只显示画面，不显示控制栏和频道信息。按任意按键或轻触屏幕即可显示。';
+
+  @override
+  String get settingsBackMinimizesPlayer => '返回键最小化播放器';
+
+  @override
+  String get settingsBackMinimizesPlayerHint =>
+      '按返回键时将播放缩小为悬浮窗口，可继续浏览，而不是停止播放。关闭悬浮窗口即可停止播放。';
+
+  @override
+  String get settingsLiveUpDownKeys => '直播电视中的上下键';
+
+  @override
+  String get settingsLiveUpDownKeysShowControls => '显示控制栏';
+
+  @override
+  String get settingsLiveUpDownKeysChangeChannel => '切换频道（向上为下一个）';
+
+  @override
+  String get settingsLiveUpDownKeysChangeChannelReversed => '切换频道（向下为下一个）';
 
   @override
   String get settingsBackgroundAudio => '后台音频';
@@ -2034,6 +2287,51 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsFontSizeVeryLarge => '特大';
+
+  @override
+  String get settingsColorTheme => '颜色主题';
+
+  @override
+  String get settingsColorThemePreview => '预览';
+
+  @override
+  String get settingsColorThemePresets => '预设';
+
+  @override
+  String get settingsColorThemeTv => 'M3U TV';
+
+  @override
+  String get settingsColorThemeEditor => 'M3U Editor';
+
+  @override
+  String get settingsColorThemeProxy => 'M3U Proxy';
+
+  @override
+  String get settingsColorThemeOled => 'OLED 纯黑';
+
+  @override
+  String get settingsColorThemeDracula => '德古拉';
+
+  @override
+  String get settingsColorThemeCyberpunk => '赛博朋克';
+
+  @override
+  String get settingsColorPrimary => '主色';
+
+  @override
+  String get settingsColorIcons => '图标';
+
+  @override
+  String get settingsColorSecondary => '辅助色';
+
+  @override
+  String get settingsColorSelected => '选中';
+
+  @override
+  String get settingsColorSurface => '表面';
+
+  @override
+  String get settingsColorCard => '卡片';
 
   @override
   String get personDetailsFilmography => '作品年表';
@@ -2316,6 +2614,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String playerSportsScore(
+    String firstTeam,
+    String firstScore,
+    String secondScore,
+    String secondTeam,
+  ) {
+    return '$firstTeam $firstScore - $secondScore $secondTeam';
+  }
+
+  @override
   String get sportsNoChannel => '无频道';
 
   @override
@@ -2577,4 +2885,117 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get carPlaySignInHint => '在 iPhone 上打开 M3U TV 进行登录。';
+
+  @override
+  String get homeSpotlightMoreInfo => '更多信息';
+
+  @override
+  String get subtitleStyleTitle => '字幕样式';
+
+  @override
+  String get settingsSubtitleStyleSubtitle => '大小、颜色、边缘、背景和位置';
+
+  @override
+  String get subtitleStyleSize => '大小';
+
+  @override
+  String get subtitleStyleTextColor => '文字颜色';
+
+  @override
+  String get subtitleStyleTextOpacity => '文字不透明度';
+
+  @override
+  String get subtitleStyleWeight => '字重';
+
+  @override
+  String get subtitleStyleWeightRegular => '常规';
+
+  @override
+  String get subtitleStyleWeightBold => '粗体';
+
+  @override
+  String get subtitleStyleEdge => '边缘';
+
+  @override
+  String get subtitleStyleEdgeOutline => '描边';
+
+  @override
+  String get subtitleStyleEdgeShadow => '投影';
+
+  @override
+  String get subtitleStyleEdgeNone => '无';
+
+  @override
+  String get subtitleStyleBackground => '背景';
+
+  @override
+  String get subtitleStyleBackgroundOff => '关闭';
+
+  @override
+  String get subtitleStyleBackgroundColor => '背景颜色';
+
+  @override
+  String get subtitleStylePosition => '位置';
+
+  @override
+  String get subtitleStylePositionDefault => '默认';
+
+  @override
+  String get subtitleStyleColorWhite => '白色';
+
+  @override
+  String get subtitleStyleColorYellow => '黄色';
+
+  @override
+  String get subtitleStyleColorCyan => '青色';
+
+  @override
+  String get subtitleStyleColorGreen => '绿色';
+
+  @override
+  String get subtitleStyleColorBlack => '黑色';
+
+  @override
+  String get subtitleStyleColorGray => '灰色';
+
+  @override
+  String get subtitleStyleReset => '重置';
+
+  @override
+  String get subtitleStyleDone => '完成';
+
+  @override
+  String get subtitleStyleHint =>
+      '适用于文本字幕。带样式的字幕（ASS）保留其自身外观，仅应用大小。重置会恢复播放器自身的外观。';
+
+  @override
+  String get subtitleStylePreviewSample => '你的字幕将显示为这样。';
+
+  @override
+  String subtitleStylePercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String subtitleStylePositionRaised(int percent) {
+    return '+$percent%';
+  }
+
+  @override
+  String get subtitleStyleColorLightGray => '浅灰色';
+
+  @override
+  String get subtitleStyleColorDarkGray => '深灰色';
+
+  @override
+  String get subtitleStyleColorOrange => '橙色';
+
+  @override
+  String get subtitleStyleColorRed => '红色';
+
+  @override
+  String get subtitleStyleColorMagenta => '洋红色';
+
+  @override
+  String get subtitleStyleColorBlue => '蓝色';
 }

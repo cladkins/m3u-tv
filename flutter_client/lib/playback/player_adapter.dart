@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:m3u_tv/playback/playback_capabilities.dart';
+import 'package:m3u_tv/playback/subtitle_style.dart';
 
 abstract class PlayerAdapter {
   PlaybackCapabilities get capabilities;
@@ -114,6 +115,13 @@ abstract class HdrToggleProvider {
 abstract class SyncOffsetProvider {
   Future<void> setAudioDelay(Duration delay);
   Future<void> setSubtitleDelay(Duration delay);
+}
+
+/// A [PlayerAdapter] that draws text subtitles in a [SubtitleStyle], applied
+/// while playing. Null puts back the backend's own look.
+// ignore: one_member_abstracts
+abstract class SubtitleStyleProvider {
+  Future<void> setSubtitleStyle(SubtitleStyle? style);
 }
 
 /// A [PlayerAdapter] that can load a subtitle file during playback, without
@@ -296,6 +304,7 @@ class PlaybackSource {
     this.startPosition = Duration.zero,
     this.isLive = false,
     this.isCatchup = false,
+    this.isGrowing = false,
     this.videoCodec,
     this.audioCodec,
     this.userAgent,
@@ -308,6 +317,8 @@ class PlaybackSource {
     this.prebufferLive = false,
     this.allowDisplayModeChanges = true,
     this.preferMpv = false,
+    this.surroundSound = false,
+    this.audioPassthrough = false,
   });
 
   final String uri;
@@ -318,6 +329,11 @@ class PlaybackSource {
   /// A catchup (timeshift) programme. Its timeline comes from the EPG, so the
   /// mpv backends skip work that only serves the file's own duration.
   final bool isCatchup;
+
+  /// An on-demand HLS playlist that is still being written (an unfinished DVR
+  /// recording). FFmpeg joins those near the end, and then can't map seeks
+  /// back to the start, so the mpv backends open it at its first segment.
+  final bool isGrowing;
 
   final String? videoCodec;
   final String? audioCodec;
@@ -371,6 +387,15 @@ class PlaybackSource {
   /// `ViewSettingsService.vodPlayer` for non-live content.
   final bool preferMpv;
 
+  /// Whether the macOS mpv core outputs up to 5.1 PCM instead of the
+  /// system's safe default layout. Mirrors `ViewSettingsService.surroundSound`.
+  final bool surroundSound;
+
+  /// Whether the macOS mpv core sends Dolby Digital and DTS to the HDMI
+  /// receiver undecoded. Only set together with [surroundSound]. Mirrors
+  /// `ViewSettingsService.audioPassthrough`.
+  final bool audioPassthrough;
+
   double? get videoAspectRatio => playbackAspectRatioFromMetadata(metadata);
 
   PlaybackSource copyWith({
@@ -379,6 +404,7 @@ class PlaybackSource {
     Duration? startPosition,
     bool? isLive,
     bool? isCatchup,
+    bool? isGrowing,
     String? videoCodec,
     String? audioCodec,
     String? userAgent,
@@ -391,6 +417,8 @@ class PlaybackSource {
     bool? prebufferLive,
     bool? allowDisplayModeChanges,
     bool? preferMpv,
+    bool? surroundSound,
+    bool? audioPassthrough,
   }) {
     return PlaybackSource(
       uri: uri ?? this.uri,
@@ -398,6 +426,7 @@ class PlaybackSource {
       startPosition: startPosition ?? this.startPosition,
       isLive: isLive ?? this.isLive,
       isCatchup: isCatchup ?? this.isCatchup,
+      isGrowing: isGrowing ?? this.isGrowing,
       videoCodec: videoCodec ?? this.videoCodec,
       audioCodec: audioCodec ?? this.audioCodec,
       userAgent: userAgent ?? this.userAgent,
@@ -412,6 +441,8 @@ class PlaybackSource {
       allowDisplayModeChanges:
           allowDisplayModeChanges ?? this.allowDisplayModeChanges,
       preferMpv: preferMpv ?? this.preferMpv,
+      surroundSound: surroundSound ?? this.surroundSound,
+      audioPassthrough: audioPassthrough ?? this.audioPassthrough,
     );
   }
 }
@@ -483,10 +514,12 @@ class PlaybackState {
     this.isSubtitleTrackSelectionKnown = false,
     this.playbackSpeed = 1,
     this.videoAspectRatio,
+    this.engine,
   });
 
   const PlaybackState.idle({required this.backend})
     : status = PlaybackStatus.idle,
+      engine = null,
       source = null,
       position = Duration.zero,
       duration = null,
@@ -513,6 +546,11 @@ class PlaybackState {
   final double playbackSpeed;
   final double? videoAspectRatio;
 
+  /// Which engine inside [backend] is playing, for the player diagnostics
+  /// (the web backend's hls.js, mpegts.js, Mediabunny or native `<video>`
+  /// paths). Null for backends with a single engine.
+  final String? engine;
+
   PlaybackState copyWith({
     PlaybackBackend? backend,
     PlaybackStatus? status,
@@ -527,6 +565,7 @@ class PlaybackState {
     bool? isSubtitleTrackSelectionKnown,
     double? playbackSpeed,
     double? videoAspectRatio,
+    Object? engine = _unchanged,
   }) {
     return PlaybackState(
       backend: backend ?? this.backend,
@@ -548,6 +587,7 @@ class PlaybackState {
           isSubtitleTrackSelectionKnown ?? this.isSubtitleTrackSelectionKnown,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
       videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
+      engine: identical(engine, _unchanged) ? this.engine : engine as String?,
     );
   }
 }

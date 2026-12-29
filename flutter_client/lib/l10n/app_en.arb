@@ -9,6 +9,7 @@
   "navRequests": "Requests",
   "navNotifications": "Notifications",
   "navSettings": "Settings",
+  "navNowPlaying": "Now Playing",
   "navMore": "More",
   "notificationsDesktopOpen": "Open",
   "appBackToExit": "Press back again to exit",
@@ -92,6 +93,8 @@
   "multiviewMakeFeatured": "Make Featured",
   "multiviewPictureInPicture": "Picture-in-Picture",
   "multiviewBackToGrid": "Back to Grid",
+  "multiviewMute": "Mute",
+  "multiviewUnmute": "Unmute",
   "multiviewRemove": "Remove from Multiview",
   "multiviewRetry": "Couldn't play - select to retry",
   "multiviewManageTitle": "Manage Multiview",
@@ -216,6 +219,15 @@
   "@epgKeyHoldOk": {
     "description": "Remote-control hint for long-pressing the select button."
   },
+  "epgSweepCompactLabel": "Guide {percent}%",
+  "@epgSweepCompactLabel": {
+    "description": "Label on the compact guide sync indicator (a small pill in the corner on TV/desktop) that replaces the full progress toast. percent is 0-100.",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "epgSweepLoadingTitle": "Loading program guide",
   "epgSweepLoadingBody": "{loaded} of {total} channels",
   "@epgSweepLoadingBody": {
@@ -241,6 +253,10 @@
     }
   },
   "playerStartFromBeginning": "Start from Beginning",
+  "playerWatchLive": "Watch Live",
+  "dvrRecordingInProgress": "Recording in Progress",
+  "dvrFinishing": "Finishing recording…",
+  "dvrStreamStopped": "Playback of this recording stopped.",
   "playerPlay": "Play",
   "playerResume": "Resume",
   "playerClearProgress": "Clear progress",
@@ -300,6 +316,13 @@
   "settingsSectionLanguageRegion": "Language & Region",
   "settingsSectionLayout": "Layout",
   "settingsSectionDisplay": "Display",
+  "settingsSectionAndroidHomeScreen": "Android TV home screen",
+  "settingsAndroidHomeWatchNext": "Continue Watching",
+  "settingsAndroidHomeWatchNextHint": "Show Continue Watching, Up Next episodes included, as an M3U TV row on the home screen and in its Watch Next row, with progress bars.",
+  "settingsAndroidHomeOnNow": "On Now channel",
+  "settingsAndroidHomeOnNowHint": "Add a home screen row of your Live TV channels and what's airing on them, in your Live TV sort order. Kept up to date while the app is closed.",
+  "settingsAndroidHomeSports": "Sports channel",
+  "settingsAndroidHomeSportsHint": "Add a home screen row of today's games that your channels carry, as Home's Sports row lists them.",
   "settingsSectionFilters": "Filters",
   "settingsSectionStreaming": "Streaming",
   "settingsSectionLiveTv": "Live TV",
@@ -428,6 +451,42 @@
   "settingsComskip": "Commercial Skipping",
   "settingsComskipSubtitle": "Controls how the player reacts to commercial breaks detected in DVR recordings.",
   "settingsComskipAutoSkip": "Auto-skip commercials",
+  "settingsParentalControls": "Parental controls",
+  "settingsParentalControlsSubtitle": "Hide chosen categories behind a PIN",
+  "settingsParentalControlsEnabled": "Lock categories with a PIN",
+  "settingsParentalControlsEnabledHint": "Locked categories are hidden everywhere in the app until the PIN is entered.",
+  "settingsParentalControlsChangePin": "Change PIN",
+  "settingsParentalControlsAutoLockAdult": "Lock adult categories automatically",
+  "settingsParentalControlsAutoLockAdultHint": "Categories named like 18+, XXX or Adults, new ones included",
+  "settingsParentalControlsShowLocked": "Show locked content",
+  "settingsParentalControlsShowLockedHint": "Locks again when you leave the app or after 30 minutes without use",
+  "settingsParentalControlsLockedCategories": "Locked categories",
+  "settingsParentalControlsLockedCount": "{count, plural, =0{None locked} =1{1 locked} other{{count} locked}}",
+  "@settingsParentalControlsLockedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "settingsParentalControlsAutoLocked": "Locked automatically",
+  "settingsParentalControlsNoCategories": "No categories in this playlist",
+  "settingsParentalPinEnter": "Enter PIN",
+  "settingsParentalPinChoose": "Choose a PIN",
+  "settingsParentalPinRepeat": "Repeat the PIN",
+  "settingsParentalPinHint": "4 to 8 digits",
+  "settingsParentalPinWrong": "Wrong PIN",
+  "settingsParentalPinMismatch": "The PINs don't match",
+  "settingsParentalPinSubmit": "OK",
+  "settingsParentalPinLockedOut": "{minutes, plural, =1{Too many wrong PINs. Try again in 1 minute.} other{Too many wrong PINs. Try again in {minutes} minutes.}}",
+  "@settingsParentalPinLockedOut": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "settingsDisconnectTitle": "Disconnect?",
   "settingsDisconnectBody": "You will be signed out and will need to re-enter your credentials to reconnect.",
   "settingsDisconnectConfirm": "Disconnect",
@@ -482,7 +541,60 @@
       }
     }
   },
-  "settingsAppViewRelease": "View release",
+  "appUpdateTitle": "Update M3U TV",
+  "appUpdateInstall": "Install update",
+  "appUpdateNoticeInstallBody": "Version {version} is ready. Select to download and install it.",
+  "@appUpdateNoticeInstallBody": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "appUpdatePermissionMessage": "To update itself, M3U TV needs permission to install apps. Open settings, allow M3U TV to install unknown apps, then come back here.",
+  "appUpdateOpenSettings": "Open settings",
+  "appUpdateDownloading": "Downloading version {version}...",
+  "@appUpdateDownloading": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "appUpdateProgress": "{received} of {total} MB",
+  "@appUpdateProgress": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "appUpdateProgressUnknown": "{received} MB",
+  "@appUpdateProgressUnknown": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      }
+    }
+  },
+  "appUpdateConfirm": "Confirm the update when Android asks. M3U TV will close while it installs; open it again to use the new version.",
+  "appUpdateRetry": "Try again",
+  "appUpdateDownloadFailed": "The download failed. Check your connection and try again.",
+  "appUpdateChecksumFailed": "The download didn't match the published checksum, so it was discarded. Try again.",
+  "appUpdateCancelled": "The update was cancelled.",
+  "appUpdateConflict": "Android won't update this copy of M3U TV in place because it was installed from a different source (such as Google Play). Uninstall it, then install the latest version from GitHub.",
+  "appUpdateStorage": "There isn't enough free space to install the update.",
+  "appUpdateInstallFailed": "The update couldn't be installed: {reason}",
+  "@appUpdateInstallFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "settingsAppScanQr": "Scan to open on your phone",
   "settingsReleaseNotesTab": "What's New",
   "settingsReleaseNotesLoading": "Loading release notes…",
@@ -507,7 +619,6 @@
     }
   },
   "settingsReleaseNotesUpToDate": "You're on the latest version",
-  "settingsReleaseNotesViewOnGithub": "View all on GitHub",
   "settingsReleaseNotesNoneForVersion": "No notes for this release.",
   "settingsReleaseNotesSelectVersion": "Select a version",
   "settingsReleaseNotesFeatureCount": "{count, plural, =1{1 feature} other{{count} features}}",
@@ -565,6 +676,21 @@
     }
   },
   "homeUpNext": "Up next",
+  "homeScreenOnNowChannel": "On Now",
+  "homeScreenOnNowDescription": "{channel} · {start} - {end}",
+  "@homeScreenOnNowDescription": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "start": {
+        "type": "String"
+      },
+      "end": {
+        "type": "String"
+      }
+    }
+  },
   "continueWatchingItemUnavailable": "This item is no longer available",
   "homeNoLiveTv": "No Live TV available",
   "homeFavoriteChannels": "Favorite Channels",
@@ -928,6 +1054,8 @@
   "liveTvStopRecording": "Stop Recording",
   "playerEnterFullscreen": "Full screen",
   "playerExitFullscreen": "Exit full screen",
+  "playerMinimize": "Minimize",
+  "playerExpand": "Expand",
   "playerSeekUnavailableTranscoding": "Seeking isn't available while transcoding",
   "playerRecordNowTooltip": "Record current program",
   "playerStopRecordingTooltip": "Stop recording",
@@ -1156,6 +1284,13 @@
   "settingsEpgPreviewPlaybackOff": "Off",
   "settingsEpgPreviewPlaybackPauseToPlay": "Play after pausing",
   "settingsEpgPreviewPlaybackClickToPreview": "Press OK to preview",
+  "settingsGuideSyncIndicator": "Guide sync progress",
+  "@settingsGuideSyncIndicator": {
+    "description": "Settings row choosing how the background program guide sync shows its progress: a full toast, a compact indicator, or nothing."
+  },
+  "settingsGuideSyncIndicatorFull": "Full notification",
+  "settingsGuideSyncIndicatorCompact": "Compact",
+  "settingsGuideSyncIndicatorOff": "Off",
   "settingsEpgPreviewDelay": "Preview delay",
   "settingsEpgPreviewDelaySeconds": "{count} seconds",
   "@settingsEpgPreviewDelaySeconds": {
@@ -1186,6 +1321,8 @@
   "settingsHomeScreenStyle": "Home screen",
   "settingsHomeScreenStyleSimplified": "Simplified",
   "settingsHomeScreenStyleRich": "Spotlight",
+  "settingsMobileHomeSpotlight": "Home spotlight",
+  "settingsMobileHomeSpotlightSubtitle": "Swipe through featured titles at the top of Home",
   "settingsSectionPlayer": "Player",
   "settingsVodPlayer": "Movies and series player",
   "settingsVodPlayerExoPlayerFirst": "Try ExoPlayer first",
@@ -1196,8 +1333,18 @@
   "settingsMatchRefreshRateHint": "Switch the display to the video's frame rate when playback starts. Can briefly flash or blank the screen.",
   "settingsDeinterlace": "Deinterlace video",
   "settingsDeinterlaceHint": "Smooth out the comb lines on interlaced channels (such as 1080i and 576i). Uses more CPU.",
+  "settingsSurroundSound": "Surround sound (HDMI 5.1)",
+  "settingsSurroundSoundHint": "Output up to 5.1 channels for a surround receiver connected over HDMI. Applies from the next stream you play.",
+  "settingsAudioPassthrough": "Dolby Digital and DTS passthrough",
+  "settingsAudioPassthroughHint": "Send Dolby Digital and DTS to the receiver undecoded. The receiver then controls the volume, and other formats still play as PCM. Turn off if you hear no sound.",
   "settingsHideOverlayOnStart": "Hide player overlay on start",
   "settingsHideOverlayOnStartHint": "Open streams on just the picture, without the controls and channel info. Press any button or tap the screen to show them.",
+  "settingsBackMinimizesPlayer": "Back minimizes the player",
+  "settingsBackMinimizesPlayerHint": "Back shrinks playback to a floating window so you can keep browsing, instead of stopping it. Close the floating window to stop.",
+  "settingsLiveUpDownKeys": "Up and Down on live TV",
+  "settingsLiveUpDownKeysShowControls": "Show the controls",
+  "settingsLiveUpDownKeysChangeChannel": "Change channel (Up for next)",
+  "settingsLiveUpDownKeysChangeChannelReversed": "Change channel (Down for next)",
   "settingsBackgroundAudio": "Background audio",
   "settingsBackgroundAudioHint": "Keep playing audio, with playback controls on the lock screen and in notifications, when you leave the app or lock the screen.",
   "settingsPrebufferLive": "Buffer live streams before playing",
@@ -1217,6 +1364,21 @@
   "settingsFontSizeNormal": "Normal",
   "settingsFontSizeLarge": "Large",
   "settingsFontSizeVeryLarge": "Very Large",
+  "settingsColorTheme": "Color theme",
+  "settingsColorThemePreview": "Preview",
+  "settingsColorThemePresets": "Presets",
+  "settingsColorThemeTv": "M3U TV",
+  "settingsColorThemeEditor": "M3U Editor",
+  "settingsColorThemeProxy": "M3U Proxy",
+  "settingsColorThemeOled": "OLED Black",
+  "settingsColorThemeDracula": "Dracula",
+  "settingsColorThemeCyberpunk": "Cyberpunk",
+  "settingsColorPrimary": "Primary",
+  "settingsColorIcons": "Icons",
+  "settingsColorSecondary": "Secondary",
+  "settingsColorSelected": "Selected",
+  "settingsColorSurface": "Surface",
+  "settingsColorCard": "Card",
   "personDetailsFilmography": "Filmography",
   "personDetailsBioUnavailable": "No biography available.",
   "personDetailsEmpty": "No filmography available.",
@@ -1354,6 +1516,23 @@
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "playerSportsScore": "{firstTeam} {firstScore} - {secondScore} {secondTeam}",
+  "@playerSportsScore": {
+    "placeholders": {
+      "firstTeam": {
+        "type": "String"
+      },
+      "firstScore": {
+        "type": "String"
+      },
+      "secondScore": {
+        "type": "String"
+      },
+      "secondTeam": {
+        "type": "String"
       }
     }
   },
@@ -1531,5 +1710,55 @@
   "carPlayFavorites": "Favorites",
   "carPlayNoFavorites": "No favorite channels yet",
   "carPlayNoFavoritesHint": "Favorite channels in M3U TV on your iPhone to see them here.",
-  "carPlaySignInHint": "Open M3U TV on your iPhone to sign in."
+  "carPlaySignInHint": "Open M3U TV on your iPhone to sign in.",
+  "homeSpotlightMoreInfo": "More info",
+  "subtitleStyleTitle": "Subtitle style",
+  "settingsSubtitleStyleSubtitle": "Size, color, edge, background and position",
+  "subtitleStyleSize": "Size",
+  "subtitleStyleTextColor": "Text color",
+  "subtitleStyleTextOpacity": "Text opacity",
+  "subtitleStyleWeight": "Weight",
+  "subtitleStyleWeightRegular": "Regular",
+  "subtitleStyleWeightBold": "Bold",
+  "subtitleStyleEdge": "Edge",
+  "subtitleStyleEdgeOutline": "Outline",
+  "subtitleStyleEdgeShadow": "Drop shadow",
+  "subtitleStyleEdgeNone": "None",
+  "subtitleStyleBackground": "Background",
+  "subtitleStyleBackgroundOff": "Off",
+  "subtitleStyleBackgroundColor": "Background color",
+  "subtitleStylePosition": "Position",
+  "subtitleStylePositionDefault": "Default",
+  "subtitleStyleColorWhite": "White",
+  "subtitleStyleColorYellow": "Yellow",
+  "subtitleStyleColorCyan": "Cyan",
+  "subtitleStyleColorGreen": "Green",
+  "subtitleStyleColorBlack": "Black",
+  "subtitleStyleColorGray": "Gray",
+  "subtitleStyleReset": "Reset",
+  "subtitleStyleDone": "Done",
+  "subtitleStyleHint": "For text subtitles. Styled subtitles (ASS) keep their own look and take only the size. Reset goes back to the player's own look.",
+  "subtitleStylePreviewSample": "This is how your subtitles will look.",
+  "subtitleStylePercent": "{percent}%",
+  "@subtitleStylePercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "subtitleStylePositionRaised": "+{percent}%",
+  "@subtitleStylePositionRaised": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "subtitleStyleColorLightGray": "Light gray",
+  "subtitleStyleColorDarkGray": "Dark gray",
+  "subtitleStyleColorOrange": "Orange",
+  "subtitleStyleColorRed": "Red",
+  "subtitleStyleColorMagenta": "Magenta",
+  "subtitleStyleColorBlue": "Blue"
 }

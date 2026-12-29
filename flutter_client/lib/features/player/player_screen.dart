@@ -16,6 +16,8 @@ import 'package:m3u_tv/features/player/player_shortcuts.dart';
 import 'package:m3u_tv/features/player/player_skip_prompts.dart';
 import 'package:m3u_tv/features/player/player_skip_segments.dart';
 import 'package:m3u_tv/features/player/player_source_settings.dart';
+import 'package:m3u_tv/features/player/player_sports_scores.dart';
+import 'package:m3u_tv/features/player/subtitle_style_panel.dart';
 import 'package:m3u_tv/features/player/sync_offset_bar.dart';
 import 'package:m3u_tv/features/player/up_next_overlay.dart';
 import 'package:m3u_tv/features/player/wakelock_controller.dart';
@@ -35,6 +37,7 @@ import 'package:m3u_tv/services/desktop_fullscreen_service.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/epg_service.dart';
 import 'package:m3u_tv/services/introdb_settings.dart';
+import 'package:m3u_tv/services/live_sports_scores.dart';
 import 'package:m3u_tv/services/online_subtitle_service.dart';
 import 'package:m3u_tv/services/online_subtitle_settings.dart';
 import 'package:m3u_tv/services/sync_offset_store.dart';
@@ -98,13 +101,18 @@ class PlayerScreen extends StatefulWidget {
     this.wakelockController = const PlatformWakelockController(),
     this.viewerId = '',
     this.onClose,
+    this.onMinimize,
+    this.minimized = false,
     this.onPlaybackFailure,
     this.onLiveStreamEnded,
     this.onNextChannel,
     this.onPreviousChannel,
     this.onReplaceItem,
+    this.fetchDvrRecording,
     this.onRecordProgram,
     this.onTrackDialogVisibilityChanged,
+    this.onPictureInPictureChanged,
+    this.onPictureInPictureDismissedInBackground,
     this.backController,
     this.onBackKey,
     this.isRecordingCurrentChannel = false,
@@ -114,6 +122,8 @@ class PlayerScreen extends StatefulWidget {
     this.surfaceKey,
     this.releasesOrchestratorOnDispose,
     this.nowPlayingBridge,
+    this.createSportsScores,
+    this.onSportsChannelSelect,
     super.key,
   });
 
@@ -157,6 +167,15 @@ class PlayerScreen extends StatefulWidget {
   final String viewerId;
   final ViewSettingsService? viewSettingsService;
   final VoidCallback? onClose;
+
+  /// Shrinks the player to the floating window over the app (see AppShell).
+  /// Null where there is nowhere to float it; the Minimize button and the
+  /// "Back minimizes the player" setting then do nothing.
+  final VoidCallback? onMinimize;
+
+  /// Floating over the app: just the picture, no controls or prompts, and
+  /// nothing in it can take focus (AppShell excludes it).
+  final bool minimized;
   final VoidCallback? onPlaybackFailure;
   final Future<String?> Function()? onLiveStreamEnded;
   final VoidCallback? onNextChannel;
@@ -167,8 +186,20 @@ class PlayerScreen extends StatefulWidget {
   /// the next series episode. Mirrors how live TV reuses the player for
   /// channel skip - see `didUpdateWidget`.
   final void Function(PlayerArgs args)? onReplaceItem;
+
+  /// The editor's current state of a DVR recording, asked for when playback
+  /// of an unfinished one stops: it may have become a finished file.
+  final Future<DvrRecording> Function(String uuid)? fetchDvrRecording;
   final Future<void> Function(EpgProgram program)? onRecordProgram;
   final ValueChanged<bool>? onTrackDialogVisibilityChanged;
+
+  /// The player went into (true) or came out of (false) picture-in-picture.
+  final ValueChanged<bool>? onPictureInPictureChanged;
+
+  /// iOS: the picture-in-picture window was closed without coming back to
+  /// the app, so the app is now simply in the background (the `paused` it
+  /// skipped while picture-in-picture was up).
+  final VoidCallback? onPictureInPictureDismissedInBackground;
 
   /// Attached to this player's Back handling while it is mounted.
   final PlayerBackController? backController;
@@ -187,6 +218,14 @@ class PlayerScreen extends StatefulWidget {
   /// user has to fight the OS's rotation lock to get a usable landscape
   /// view otherwise.
   final bool isHandheld;
+
+  /// Makes this player's live scores (see [LiveSportsScores]); null where
+  /// the editor's Sports integration is off.
+  final LiveSportsScores Function()? createSportsScores;
+
+  /// Plays a followed team's live game picked from the score buttons above
+  /// the controls; null hides them.
+  final ValueChanged<Channel>? onSportsChannelSelect;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -276,6 +315,22 @@ class _PlayerScreenState extends State<PlayerScreen>
   late double _volume = widget.viewSettingsService?.volumeSync ?? 1.0;
   bool get _hideOverlayOnStart =>
       widget.viewSettingsService?.hideOverlayOnStartSync ?? false;
+  bool get _backMinimizes =>
+      widget.onMinimize != null &&
+      (widget.viewSettingsService?.backMinimizesPlayerSync ?? false);
+  LiveUpDownKeys get _liveUpDownKeys =>
+      widget.viewSettingsService?.liveUpDownKeysSync ??
+      LiveUpDownKeys.showControls;
+
+  /// Up and Down change channel on live TV while the controls are hidden,
+  /// when Settings says so. With the controls up they still move focus.
+  /// The error screen hides the controls without clearing _overlayVisible
+  /// (its hide timer only runs while playing), so it counts as hidden here.
+  bool get _upDownChangesChannel =>
+      _isLive &&
+      (!_overlayVisible || _errorMessage != null) &&
+      widget.onNextChannel != null &&
+      _liveUpDownKeys != LiveUpDownKeys.showControls;
 
   EpgCurrentNext? _epgData;
 
@@ -314,11 +369,23 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _trackDialogVisible = false;
   bool _dvrSchedulePending = false;
 
+  // An Up/Down channel change keeps the controls hidden on the new channel,
+  // so the next press changes channel again, and shows just its info card
+  // for a moment instead. Pending until the new channel opens.
+  bool _channelZapPending = false;
+  bool _zapInfoVisible = false;
+  Timer? _zapInfoTimer;
+  static const Duration _zapInfoTimeout = Duration(seconds: 4);
+
   // Android system Picture-in-Picture (entered via MainActivity's
   // onUserLeaveHint while this screen is the active route). The transport
   // controls are unusable at PiP's tiny window size, so they're hidden and
   // kept from reappearing (_showOverlay below) for the duration.
   bool _isInPictureInPicture = false;
+
+  // System PiP or the app's own floating window: either way the picture is
+  // too small for the controls and prompts.
+  bool get _pictureOnly => _isInPictureInPicture || widget.minimized;
   static const _pipChannel = MethodChannel('m3u_tv/system_ui');
 
   // Owns the outer Focus so we can steal focus from the content area when
@@ -372,6 +439,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   PlatformViewProvider? _reopenPlatformView;
 
   bool get _isLive => widget.args.type == 'live';
+
+  LiveSportsScores? _sportsScores;
+
+  /// Scores poll only for a live channel shown full size: the floating
+  /// player is just the picture.
+  void _syncSportsScoresChannel() {
+    _sportsScores?.channelId = _isLive && !widget.minimized
+        ? widget.args.streamId
+        : null;
+  }
+
+  void _onSportsScoresChanged() {
+    if (mounted) setState(() {});
+  }
+
   bool get _canSeek =>
       !_isLive && _duration > Duration.zero && !_seekBlockedByTranscode;
 
@@ -383,6 +465,28 @@ class _PlayerScreenState extends State<PlayerScreen>
       (widget.args.transcoded && (widget.args.type == 'vod' || _isSeries)) ||
       widget.orchestrator.activeBackend == PlaybackBackend.serverTranscode;
   bool get _isSeries => widget.args.type == 'series';
+
+  // Unfinished DVR recordings: the length to extrapolate from, corrected by
+  // what the player itself reports.
+  DvrWindow? _dvrWindow;
+  bool _dvrLengthReported = false;
+  // Where playback last was. Unlike _currentPosition, not reset by the states
+  // of a stream that is failing or being reopened.
+  Duration _dvrPosition = Duration.zero;
+  bool _dvrWindowEnding = false;
+  // Counts opened sources, so waiting on a recording ends with its own.
+  int _dvrSession = 0;
+  // The final length, once an unfinished recording was watched to its end.
+  Duration? _dvrFinishedLength;
+
+  /// The furthest a seek may go. Short of the end on an unfinished recording,
+  /// whose newest segments may not be listed yet.
+  Duration get _seekLimit {
+    if (_dvrWindow == null) return _duration;
+    final limit = _duration - DvrWindow.liveMargin;
+    return limit > Duration.zero ? limit : Duration.zero;
+  }
+
   bool get _isNativePlaneActive => widget.orchestrator.isNativePlaneActive;
 
   String _nowPlayingBadgeLabel(BuildContext context) {
@@ -430,6 +534,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     // shouldn't let the screen sleep. Enabled here, disabled in dispose().
     unawaited(widget.wakelockController.enable());
     widget.backController?._handler = _handleBack;
+    _sportsScores = widget.createSportsScores?.call()
+      ?..addListener(_onSportsScoresChanged);
+    _syncSportsScoresChannel();
+    widget.viewSettingsService?.addListener(_applySubtitleStyle);
+    _applySubtitleStyle();
     HardwareKeyboard.instance.addHandler(_handleTransportKey);
     if (HostPlatform.isAndroid || HostPlatform.isIOS) {
       _pipChannel.setMethodCallHandler(_handlePipChannelCall);
@@ -597,8 +706,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         widget.isRecordingCurrentChannel) {
       if (mounted) setState(() {});
     }
+    if (oldWidget.minimized != widget.minimized) {
+      _onMinimizedChanged();
+    }
+    _syncSportsScoresChannel();
     if (_isSamePlaybackSession(oldWidget.args, widget.args)) return;
 
+    final zapped = _channelZapPending;
+    _channelZapPending = false;
     if (_scrobbleActive) _scrobbleFor(oldWidget.args, 'stop');
     _scrobbleActive = false;
     _failureReported = false;
@@ -631,7 +746,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _selectedAudioTrackId = null;
       _selectedSubtitleTrackId = null;
       _epgData = null;
-      _overlayVisible = !_hideOverlayOnStart;
+      _overlayVisible = !_hideOverlayOnStart && !zapped;
+      _zapInfoVisible = zapped;
       _skips.reset();
       _upNextVisible = false;
       _upNextDismissed = false;
@@ -646,10 +762,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     unawaited(_openSwitchedSource(widget.args));
     _startLoadingTimeout();
     _scheduleOverlayHide();
+    _scheduleZapInfoHide();
     _loadSkipSegments(widget.args);
     unawaited(_initUpNext(widget.args));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _overlayVisible) _focusControlsOrScreen();
+      // After an Up/Down change the screen needs focus back for the next
+      // press, e.g. from the error screen's button.
+      if (mounted && (_overlayVisible || zapped)) _focusControlsOrScreen();
     });
   }
 
@@ -695,6 +814,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       _currentPosition = (_duration > Duration.zero && next > _duration)
           ? _duration
           : next;
+      final window = _dvrWindow;
+      if (window != null &&
+          window.length - _duration >= const Duration(seconds: 5)) {
+        setState(() => _duration = window.length);
+      }
       _skips.check();
       _checkUpNext();
     });
@@ -764,6 +888,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _checkUpNext() {
     if (_disposed ||
         !mounted ||
+        // Floating: no prompt, and an episode that ends just closes.
+        widget.minimized ||
         _upNextDismissed ||
         _upNextVisible ||
         _nextEpisode == null) {
@@ -911,6 +1037,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         .toList(growable: false);
     if (services.isEmpty) return;
     if (args.type == 'live' || args.type == 'catchup') return;
+    // The length isn't final, so its percentage would scrobble as watched.
+    if (args.dvrWindow != null) return;
     final duration = _duration.inSeconds;
     var progress = duration > 0
         ? (_currentPosition.inSeconds / duration * 100).clamp(0.0, 100.0)
@@ -948,6 +1076,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     HardwareKeyboard.instance.removeHandler(_handleTransportKey);
     WidgetsBinding.instance.removeObserver(this);
     _nowPlaying.detach(this);
+    _sportsScores
+      ?..removeListener(_onSportsScoresChanged)
+      ..dispose();
+    widget.viewSettingsService?.removeListener(_applySubtitleStyle);
     // A new session's player can mount before this one unmounts, so only
     // detach what is still ours.
     final backController = widget.backController;
@@ -970,6 +1102,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _videoSurfaceSettleTimer?.cancel();
     _videoSurfaceMaxHoldTimer?.cancel();
     _overlayHideTimer?.cancel();
+    _zapInfoTimer?.cancel();
     _progressTimer?.cancel();
     _positionTimer?.cancel();
     _epgTimer?.cancel();
@@ -1031,6 +1164,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     _catchupStreamPosition = Duration.zero;
     _reopenPlatformView = null;
     _duration = _catchup?.duration ?? Duration.zero;
+    _dvrWindow = args.dvrWindow;
+    _dvrLengthReported = false;
+    _dvrPosition = Duration(seconds: args.startPosition?.toInt() ?? 0);
+    _dvrWindowEnding = false;
+    _dvrSession++;
+    _dvrFinishedLength = null;
+    if (_dvrWindow != null) _duration = _dvrWindow!.length;
   }
 
   /// Hands the orchestrator this channel's or title's saved offsets. Called
@@ -1108,6 +1248,43 @@ class _PlayerScreenState extends State<PlayerScreen>
         _persistSyncOffsets();
         // Back to the OSD it was opened from, with focus on its controls
         // (the button that opened the bar was unmounted with the OSD).
+        if (!_disposed && mounted) _showOverlay();
+      }),
+    );
+  }
+
+  /// The saved style, applied now and on every change (the panel saves as
+  /// it goes, so the video shows each one). The orchestrator ignores a
+  /// style it already has.
+  void _applySubtitleStyle() {
+    final style = widget.viewSettingsService?.subtitleStyleSync;
+    unawaited(
+      widget.orchestrator
+          .setSubtitleStyle(style)
+          .catchError(
+            (Object error) => debugPrint('Subtitle style: set failed: $error'),
+          ),
+    );
+  }
+
+  bool get _supportsSubtitleStyle =>
+      widget.viewSettingsService != null &&
+      widget.orchestrator.activeSubtitleStyleProvider != null;
+
+  void _adjustSubtitleStyle() {
+    final settings = widget.viewSettingsService;
+    if (settings == null) return;
+    _handleTrackDialogVisibilityChanged(true);
+    // Same as the sync bar: the panel replaces the OSD, so the subtitles
+    // it changes stay in view.
+    if (_overlayVisible) setState(() => _overlayVisible = false);
+    unawaited(
+      showSubtitleStylePanel(
+        context,
+        initial: settings.subtitleStyleSync,
+        onChanged: (style) => unawaited(settings.setSubtitleStyle(style)),
+      ).whenComplete(() {
+        _handleTrackDialogVisibilityChanged(false);
         if (!_disposed && mounted) _showOverlay();
       }),
     );
@@ -1244,6 +1421,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
+  void _scheduleZapInfoHide() {
+    _zapInfoTimer?.cancel();
+    if (!_zapInfoVisible) return;
+    _zapInfoTimer = Timer(_zapInfoTimeout, () {
+      if (!_disposed && mounted) setState(() => _zapInfoVisible = false);
+    });
+  }
+
   void _handleState(PlaybackState state) {
     if (_disposed || !mounted) return;
 
@@ -1278,7 +1463,28 @@ class _PlayerScreenState extends State<PlayerScreen>
       _status = state.status;
       _retryStatusMessage = null;
       _currentPosition = acceptedPosition;
-      if (state.duration != null && state.duration! > Duration.zero) {
+      final dvrWindow = _dvrWindow;
+      if (dvrWindow != null) {
+        // The first report is the true length so far. Later ones may lag: mpv
+        // keeps that length until its buffer passes it, then reports the end
+        // of the buffer. Only a longer one tells anything new.
+        final reported = state.duration;
+        if (reported != null &&
+            reported > Duration.zero &&
+            (!_dvrLengthReported || reported > dvrWindow.length)) {
+          _dvrLengthReported = true;
+          _dvrWindow = DvrWindow(
+            recorded: reported,
+            measuredAt: clock.now(),
+            isGrowing: dvrWindow.isGrowing,
+          );
+        }
+        _duration = _dvrWindow!.length;
+        if (state.status == PlaybackStatus.playing ||
+            state.status == PlaybackStatus.paused) {
+          _dvrPosition = acceptedPosition;
+        }
+      } else if (state.duration != null && state.duration! > Duration.zero) {
         // A catchup duration is the programme's, not the stream's. A stream
         // that reports one at all can seek in place.
         if (catchup == null) {
@@ -1348,6 +1554,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           // "Stream ended" for the real message (e.g. the DVR eviction text).
           _holdBeforeGoBack();
           unawaited(_loadLiveEndReason());
+        } else if (_dvrWindow != null) {
+          unawaited(_handleDvrWindowEnd());
         } else {
           _goBack();
         }
@@ -1431,10 +1639,115 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
+    if (_dvrWindow != null) {
+      unawaited(_handleDvrWindowEnd(error: error.message));
+      return;
+    }
+
     setState(() {
       _retryStatusMessage = null;
     });
     _setErrorMessage(error.message);
+  }
+
+  static const Duration _dvrFinishPollInterval = Duration(seconds: 5);
+  static const int _dvrFinishPolls = 24;
+  static const int _dvrFinishMaxFailures = 5;
+
+  /// How long [recording] turned out to be, now that it has stopped. The
+  /// editor's elapsed time counts what was never recorded (a slow start, an
+  /// interruption), which the length reported by the player corrects.
+  Duration _dvrFinalLength(DvrRecording recording) {
+    final seconds = recording.durationSeconds ?? 0;
+    if (recording.isCompleted && seconds > 0) return Duration(seconds: seconds);
+    final elapsed = Duration(seconds: PlayerArgs.recordedSeconds(recording));
+    final estimated = widget.args.dvrWindow?.length;
+    final corrected = _dvrWindow?.length;
+    return estimated == null || corrected == null
+        ? elapsed
+        : elapsed - (estimated - corrected);
+  }
+
+  bool _dvrWatchedToEnd(DvrRecording recording, Duration position) {
+    final length = _dvrFinalLength(recording);
+    return length > Duration.zero && position >= length - DvrWindow.liveMargin;
+  }
+
+  /// Playback of an unfinished recording stopped. Once finished, the playlist
+  /// it was playing is removed and replaced by a file, so this moves over to
+  /// that at the same position, waiting out the rest of the finalizing. Leaves
+  /// the player if there is nothing more to watch, and falls back to [error]
+  /// if the recording stopped for any other reason.
+  Future<void> _handleDvrWindowEnd({String? error}) async {
+    if (_dvrWindowEnding) return;
+    _dvrWindowEnding = true;
+    final args = widget.args;
+    final position = _dvrPosition;
+    final uuid = args.metadata['dvr_uuid'] as String?;
+    final fetch = widget.fetchDvrRecording;
+    final started = _hasStartedPlayback;
+    final l10n = AppLocalizations.of(context);
+    // Not by args: reopening this recording while it floats replaces those
+    // without starting another session.
+    final session = _dvrSession;
+    bool stale() => _disposed || !mounted || session != _dvrSession;
+
+    _isPlaying = false;
+    _stopPositionTimer();
+    _progressTimer?.cancel();
+    setState(() => _status = PlaybackStatus.loading);
+    var failures = 0;
+    for (var poll = 0; fetch != null && uuid != null; poll++) {
+      DvrRecording? recording;
+      try {
+        recording = await fetch(uuid);
+      } on Object catch (fetchError) {
+        debugPrint('DVR: recording lookup failed: $fetchError');
+      }
+      if (stale()) return;
+      if (recording == null) {
+        // One dropped request is no reason to give up on the recording.
+        failures++;
+        if (failures >= _dvrFinishMaxFailures || poll >= _dvrFinishPolls) break;
+        await Future<void>.delayed(_dvrFinishPollInterval);
+        if (stale()) return;
+        continue;
+      }
+      failures = 0;
+      if (recording.isInProgress) break;
+      if (started && _dvrWatchedToEnd(recording, position)) {
+        // Closing reports this, as watched.
+        _dvrFinishedLength = _dvrFinalLength(recording);
+        _currentPosition = position;
+        _goBack();
+        return;
+      }
+      if (recording.isCompleted && recording.isPlayable) {
+        final replace = widget.onReplaceItem;
+        if (replace == null) break;
+        _reportProgress(position);
+        replace(
+          PlayerArgs.dvrRecording(recording).copyWith(
+            startPosition: started
+                ? position.inSeconds.toDouble()
+                : args.startPosition,
+          ),
+        );
+        return;
+      }
+      if (recording.status != DvrRecordingStatus.postProcessing ||
+          poll >= _dvrFinishPolls) {
+        break;
+      }
+      setState(() {
+        _status = PlaybackStatus.loading;
+        _retryStatusMessage = l10n.dvrFinishing;
+      });
+      await Future<void>.delayed(_dvrFinishPollInterval);
+      if (stale()) return;
+    }
+    setState(() => _retryStatusMessage = null);
+    _setErrorMessage(error ?? l10n.dvrStreamStopped);
   }
 
   void _startProgressReporting() {
@@ -1452,22 +1765,33 @@ class _PlayerScreenState extends State<PlayerScreen>
         widget.progressReporter == null) {
       return;
     }
-    final durationSeconds = _duration.inSeconds;
+    final isDvr = widget.args.metadata['dvr_uuid'] != null;
+    final dvrRecordingId = widget.args.dvrRecordingId;
+    if (isDvr && dvrRecordingId == null) return;
+    // An unfinished recording has no final length, so being near its end
+    // doesn't mean it was watched to the end.
+    final finishedLength = _dvrFinishedLength;
+    final durationSeconds = _dvrWindow != null
+        ? finishedLength?.inSeconds ?? 0
+        : _duration.inSeconds;
     widget.progressReporter!(
       Progress(
         viewerId: widget.viewerId,
-        contentType: widget.args.type == 'series'
+        contentType: isDvr
+            ? ContentType.dvrRecording
+            : widget.args.type == 'series'
             ? ContentType.episode
             : ContentType.vod,
-        streamId: widget.args.streamId ?? 0,
+        streamId: dvrRecordingId ?? widget.args.streamId ?? 0,
         positionSeconds: position.inSeconds,
         durationSeconds: durationSeconds > 0 ? durationSeconds : null,
         // Same 90% rule the editor applies on update_progress, so the local
         // copy drops out of Continue Watching right away instead of sitting
         // there as a "100%" card until the next server sync.
         completed:
-            durationSeconds > 0 &&
-            position.inSeconds >= durationSeconds * _kCompletedFraction,
+            finishedLength != null ||
+            (durationSeconds > 0 &&
+                position.inSeconds >= durationSeconds * _kCompletedFraction),
         seriesId: widget.args.seriesId,
         seasonNumber: widget.args.seasonNumber,
       ),
@@ -1575,6 +1899,44 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if (_disposed || !mounted) return;
     setState(() => _liveEndReason = reason);
+  }
+
+  void _minimize() {
+    _reportFinalProgress();
+    widget.onMinimize?.call();
+  }
+
+  void _onMinimizedChanged() {
+    if (widget.isHandheld) {
+      // Browsing is portrait on phones: the landscape lock is only for the
+      // full-screen player (released in dispose otherwise).
+      unawaited(
+        SystemChrome.setPreferredOrientations(
+          widget.minimized
+              ? [DeviceOrientation.portraitUp]
+              : [
+                  DeviceOrientation.landscapeLeft,
+                  DeviceOrientation.landscapeRight,
+                ],
+        ),
+      );
+    }
+    _syncAutoPictureInPicture();
+    if (widget.minimized) {
+      _overlayHideTimer?.cancel();
+      setState(() {
+        _overlayVisible = false;
+        _upNextVisible = false;
+      });
+      return;
+    }
+    // Back to full screen: AppShell has just stopped excluding this screen
+    // from focus, so take it, then show the controls as on any key press.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _disposed || widget.minimized) return;
+      _screenFocusNode.requestFocus();
+      if (_errorMessage == null) _showOverlay();
+    });
   }
 
   void _goBack() {
@@ -1865,7 +2227,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final next = current + (_skipStep * direction);
     _skipScrubPosition = next < Duration.zero
         ? Duration.zero
-        : (next > _duration ? _duration : next);
+        : (next > _seekLimit ? _seekLimit : next);
     _skipCommitTimer?.cancel();
     _skipCommitTimer = Timer(_skipCommitDebounce, _commitSkip);
   }
@@ -1886,20 +2248,30 @@ class _PlayerScreenState extends State<PlayerScreen>
   static const Duration _channelChangeDebounce = Duration(milliseconds: 400);
   DateTime? _lastChannelChangeAt;
 
-  void _handleNextChannel() {
-    final now = DateTime.now();
+  bool _acceptChannelChange() {
+    final now = clock.now();
     final last = _lastChannelChangeAt;
-    if (last != null && now.difference(last) < _channelChangeDebounce) return;
+    if (last != null && now.difference(last) < _channelChangeDebounce) {
+      return false;
+    }
     _lastChannelChangeAt = now;
-    widget.onNextChannel?.call();
+    return true;
+  }
+
+  void _handleNextChannel() {
+    if (_acceptChannelChange()) widget.onNextChannel?.call();
   }
 
   void _handlePreviousChannel() {
-    final now = DateTime.now();
-    final last = _lastChannelChangeAt;
-    if (last != null && now.difference(last) < _channelChangeDebounce) return;
-    _lastChannelChangeAt = now;
-    widget.onPreviousChannel?.call();
+    if (_acceptChannelChange()) widget.onPreviousChannel?.call();
+  }
+
+  void _handleArrowChannelChange({required bool up}) {
+    final next = up == (_liveUpDownKeys == LiveUpDownKeys.changeChannel);
+    final change = next ? widget.onNextChannel : widget.onPreviousChannel;
+    if (change == null || !_acceptChannelChange()) return;
+    _channelZapPending = true;
+    change();
   }
 
   void _seekTo(Duration position) {
@@ -1915,12 +2287,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     _skips.clearPendingComskipSeek();
     final clamped = position < Duration.zero
         ? Duration.zero
-        : (position > _duration ? _duration : position);
+        : (position > _seekLimit ? _seekLimit : position);
     if (_catchup != null) {
       _seekCatchup(clamped);
       return;
     }
     setState(() => _currentPosition = clamped);
+    _dvrPosition = clamped;
     _reportProgress(clamped);
     unawaited(widget.orchestrator.seek(clamped));
   }
@@ -2187,6 +2560,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       case 'pipModeChanged':
         final isInPip = call.arguments as bool;
         setState(() => _isInPictureInPicture = isInPip);
+        widget.onPictureInPictureChanged?.call(isInPip);
         if (isInPip) {
           _hideOverlay();
         } else {
@@ -2200,6 +2574,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (WidgetsBinding.instance.lifecycleState !=
             AppLifecycleState.resumed) {
           _enterBackground();
+          widget.onPictureInPictureDismissedInBackground?.call();
         }
       case 'pipSetPlaying':
         // Same rules as the lock screen's Play and Pause.
@@ -2224,7 +2599,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _syncAutoPictureInPicture() {
     if (!HostPlatform.isIOS) return;
     final provider = widget.orchestrator.activePlatformViewProvider;
-    final next = provider is PictureInPictureProvider
+    // Not while floating, as on Android (where AppShell's browsing system UI
+    // turns PiP off): leaving the app from there follows the background
+    // audio setting instead.
+    final next = provider is PictureInPictureProvider && !widget.minimized
         ? provider! as PictureInPictureProvider
         : null;
     if (identical(next, _autoPictureInPicture)) return;
@@ -2235,11 +2613,16 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showOverlay() {
     // Transport controls are unusable at PiP's tiny window size.
-    if (_isInPictureInPicture) return;
+    if (_pictureOnly) return;
     // No extra intro-db handling needed here - the intro-db prompt's
     // visibility is derived from `_overlayVisible`, so this setState alone re-shows the
     // prompt (without restarting its countdown) if one is still pending.
-    setState(() => _overlayVisible = true);
+    _channelZapPending = false;
+    _zapInfoTimer?.cancel();
+    setState(() {
+      _overlayVisible = true;
+      _zapInfoVisible = false;
+    });
     _scheduleOverlayHide();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _overlayVisible) _focusControlsOrScreen();
@@ -2286,6 +2669,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if (_overlayVisible) {
       _hideOverlay();
+    } else if (_backMinimizes) {
+      _minimize();
     } else {
       _goBack();
     }
@@ -2350,6 +2735,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             LogicalKeySet(LogicalKeyboardKey.arrowRight):
                 const PlayerSeekForwardIntent(),
           },
+          if (_upDownChangesChannel) ...{
+            LogicalKeySet(LogicalKeyboardKey.arrowUp):
+                const PlayerArrowChannelIntent(up: true),
+            LogicalKeySet(LogicalKeyboardKey.arrowDown):
+                const PlayerArrowChannelIntent(up: false),
+          },
         },
         child: Actions(
           actions: <Type, Action<Intent>>{
@@ -2361,6 +2752,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             ),
             PlayerChannelDownIntent: PlayerChannelChangeAction(
               _handlePreviousChannel,
+            ),
+            PlayerArrowChannelIntent: PlayerArrowChannelAction(
+              (up) => _handleArrowChannelChange(up: up),
             ),
           },
           child: Focus(
@@ -2380,7 +2774,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                     key == LogicalKeyboardKey.goBack ||
                     isDesktopBackspaceBack(event, HardwareKeyboard.instance);
                 final isStop = key == LogicalKeyboardKey.mediaStop;
-                if (!isBack && !isStop) _showOverlay();
+                // Changes channel instead (see the Shortcuts above).
+                final isChannelArrow =
+                    _upDownChangesChannel &&
+                    (key == LogicalKeyboardKey.arrowUp ||
+                        key == LogicalKeyboardKey.arrowDown);
+                if (!isBack && !isStop && !isChannelArrow) _showOverlay();
               }
               return KeyEventResult.ignored;
             },
@@ -2457,6 +2856,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ? 420.0 * fontScale
                           : desktopMaxWidth);
                 final skipPrompt = _buildSkipPrompt(context);
+                final followedGames =
+                    _sportsScores?.followed ?? const <FollowedLiveGame>[];
+                final onSportsChannelSelect = widget.onSportsChannelSelect;
+                final followedGamesPrompt =
+                    _isLive &&
+                        onSportsChannelSelect != null &&
+                        followedGames.isNotEmpty
+                    ? FollowedLiveGamesRow(
+                        games: followedGames,
+                        onSelect: onSportsChannelSelect,
+                      )
+                    : null;
                 final upNextPrompt = (_upNextVisible && _nextEpisode != null)
                     ? UpNextOverlay(
                         eyebrowLabel: AppLocalizations.of(context).playerUpNext,
@@ -2499,6 +2910,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                               nativePlane:
                                   widget.orchestrator.activeNativePlaneProvider,
                               aspectRatio: _videoAspectRatio,
+                              // Floating, the browsing screens paint
+                              // beneath it (as for the EPG preview).
+                              clearAncestorPaintForNativePlane:
+                                  widget.minimized,
                             )
                           : const ColoredBox(color: Colors.black),
                     ),
@@ -2506,11 +2921,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                     // PiP: just the picture. The window is too small for any of
                     // the overlays below, and its controls are the system's
                     // (media notification), not the app's.
-                    if (_isInPictureInPicture && _showLoadingOverlay)
+                    if (_pictureOnly && _showLoadingOverlay)
                       const Center(
                         child: AppLoadingIndicator(color: Colors.white),
                       ),
-                    if (!_isInPictureInPicture) ...[
+                    if (!_pictureOnly) ...[
                       // Poster backdrop behind the loading indicator (VOD/series).
                       // Skipped on Android: `NativeVideoSurface` is already
                       // mounted as a live Hybrid Composition `AndroidView` by
@@ -2700,7 +3115,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                               duration: _duration,
                               onPlayPause: _togglePlayPause,
                               onSeek: _seekTo,
-                              onBack: _goBack,
+                              // Same as the Back key: minimizes where that
+                              // is set to, otherwise closes (shown as X).
+                              onBack: _backMinimizes ? _minimize : _goBack,
                               audioTracks: _audioTracks,
                               subtitleTracks: _subtitleTracks,
                               selectedAudioTrackId: _selectedAudioTrackId,
@@ -2723,6 +3140,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                               onAdjustSubtitleSync: _supportsSyncOffsets
                                   ? () => _adjustSync(SyncOffsetKind.subtitle)
                                   : null,
+                              onAdjustSubtitleStyle: _supportsSubtitleStyle
+                                  ? _adjustSubtitleStyle
+                                  : null,
                               supportsHdrToggle: _supportsHdrToggle,
                               hdrEnabled: _hdrEnabled,
                               onHdrEnabledChanged: _handleHdrEnabledChanged,
@@ -2735,6 +3155,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                               onToggleFullscreen: desktopFullscreen == null
                                   ? null
                                   : () => unawaited(desktopFullscreen.toggle()),
+                              onMinimize: widget.onMinimize == null
+                                  ? null
+                                  : _minimize,
+                              backClosesPlayer: !_backMinimizes,
                               onTrackDialogVisibilityChanged:
                                   _handleTrackDialogVisibilityChanged,
                               fallbackReason: _showPlaybackDiagnostics
@@ -2780,6 +3204,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               isRecording: widget.isRecordingCurrentChannel,
                               skipPrompt: skipPrompt,
                               upNextPrompt: upNextPrompt,
+                              followedGamesPrompt: followedGamesPrompt,
                               showControlsBar: _hasStartedPlayback,
                               // The EPG's programme end; the stream itself has
                               // no length while live.
@@ -2804,6 +3229,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                             fontScale: fontScale,
                             activeBackend: widget.orchestrator.activeBackend,
                             diagnostics: widget.orchestrator.diagnostics,
+                            engine: widget.orchestrator.lastState?.engine,
                           ),
                         ),
 
@@ -2817,20 +3243,36 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ),
                         ),
 
-                      // EPG overlay (live only)
-                      if (_isLive && _epgData != null && _overlayVisible)
+                      // EPG overlay (live only). After an Up/Down channel
+                      // change it shows on its own, without the controls,
+                      // and with just the channel until the guide loads. A
+                      // live score shows it too: an event channel may have
+                      // no guide at all.
+                      if (_isLive &&
+                          ((_overlayVisible &&
+                                  (_epgData != null ||
+                                      _sportsScores?.current != null)) ||
+                              (_zapInfoVisible && !_pictureOnly)))
                         Positioned(
                           top: overlayTop,
                           left: overlayLeft,
                           width: overlayWidth,
                           child: GestureDetector(
-                            onTap: _hideOverlay,
+                            onTap: _overlayVisible
+                                ? _hideOverlay
+                                : _showOverlay,
                             child: EpgOverlay(
-                              currentTitle: _epgData!.current.displayTitle,
-                              currentProgress: _epgData!.progress,
+                              currentTitle: _epgData?.current.displayTitle,
+                              currentProgress: _epgData?.progress,
                               nextTitle: _epgData?.next?.displayTitle,
                               channelName: widget.args.title,
                               logoUrl: widget.args.logoUrl,
+                              footer: switch (_sportsScores?.current) {
+                                final fixture? => LiveSportsScoreLine(
+                                  fixture: fixture,
+                                ),
+                                null => null,
+                              },
                             ),
                           ),
                         ),

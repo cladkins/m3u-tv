@@ -70,6 +70,7 @@ final class MpvPlayerPlugin: NSObject, FlutterStreamHandler, MpvPlayerCoreDelega
           startPositionMs: (args["startPositionMs"] as? NSNumber)?.intValue ?? 0,
           isLive: args["isLive"] as? Bool ?? false,
           isCatchup: args["isCatchup"] as? Bool ?? false,
+          isGrowing: args["isGrowing"] as? Bool ?? false,
           userAgent: args["userAgent"] as? String,
           headers: args["headers"] as? [String: String],
           externalSubtitles: Self.parseExternalSubtitles(args["externalSubtitles"]),
@@ -125,6 +126,13 @@ final class MpvPlayerPlugin: NSObject, FlutterStreamHandler, MpvPlayerCoreDelega
       let property = args["property"] as? String ?? ""
       let milliseconds = (args["milliseconds"] as? NSNumber)?.intValue ?? 0
       core(for: viewId)?.setSyncOffset(property, seconds: Double(milliseconds) / 1000)
+      result(nil)
+    case "setSubtitleStyle":
+      var options: [String: String?] = [:]
+      for (name, value) in args["options"] as? [String: Any] ?? [:] {
+        options[name] = value as? String
+      }
+      core(for: viewId)?.setSubtitleStyle(options)
       result(nil)
     case "dispose":
       guard let existingCore = core(for: viewId) else {

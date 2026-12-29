@@ -16,10 +16,12 @@ import 'package:m3u_tv/playback/playback_orchestrator.dart';
 import 'package:m3u_tv/playback/player_adapter.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/domain_models.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/app_icons.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/app_menu_dialog.dart';
 import 'package:m3u_tv/shared/app_modal.dart';
+import 'package:m3u_tv/shared/app_palette.dart';
 import 'package:m3u_tv/shared/gradient_border_effect.dart';
 import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,7 +32,7 @@ enum _LayoutMode { grid, featured, pip }
 ///
 /// D-pad movement follows which tile is audible (all others are muted);
 /// select just activates a tile as that audio source. Long-press opens a
-/// per-tile menu to reorder, feature one tile larger (<=3 streams), go
+/// per-tile menu to mute or unmute the grid, reorder, feature one tile larger (<=3 streams), go
 /// picture-in-picture (exactly 2 streams), drop a stream from the grid, or
 /// promote it to the normal full-screen player (reused unmodified via
 /// [ContentActions.onOpenPlayer]) — kept off direct select since opening a
@@ -80,6 +82,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   MultiviewPipCorner _pipCorner = MultiviewPipCorner.bottomRight;
   int _nextPlayerSeq = 0;
   bool _closing = false;
+  bool _muted = false;
 
   static const Duration _chromeHideDelay = Duration(seconds: 5);
   static const Duration _chromeFadeDuration = Duration(milliseconds: 250);
@@ -274,7 +277,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
     for (var i = 0; i < _tiles.length; i++) {
       final backend = _tiles[i].backend;
       if (backend != null) {
-        unawaited(backend.setVolume(i == _focusedIndex ? 1 : 0));
+        unawaited(backend.setVolume(!_muted && i == _focusedIndex ? 1 : 0));
       }
     }
   }
@@ -443,6 +446,12 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                         Navigator.of(dialogContext).pop(_TileMenuAction.grid),
                   ),
                 _MenuOption(
+                  icon: _muted ? Icons.volume_up : Icons.volume_off,
+                  label: _muted ? l10n.multiviewUnmute : l10n.multiviewMute,
+                  onTap: () =>
+                      Navigator.of(dialogContext).pop(_TileMenuAction.mute),
+                ),
+                _MenuOption(
                   icon: Icons.fullscreen,
                   label: l10n.multiviewOpenFullscreen,
                   onTap: () => Navigator.of(
@@ -482,6 +491,9 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         });
       case _TileMenuAction.grid:
         setState(() => _layoutMode = _LayoutMode.grid);
+      case _TileMenuAction.mute:
+        setState(() => _muted = !_muted);
+        _applyAudioFocus();
       case _TileMenuAction.fullscreen:
         unawaited(_openFullscreen(index));
       case _TileMenuAction.remove:
@@ -502,7 +514,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         unawaited(_handleClose());
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF09090b),
+        backgroundColor: AppPaletteTheme.of(context).background,
         body: SafeArea(
           child: Listener(
             behavior: HitTestBehavior.translucent,
@@ -585,7 +597,10 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                         ],
                         child: Padding(
                           padding: EdgeInsets.all(8 * scale),
-                          child: Icon(AppIcons.back(context), size: 24 * scale),
+                          child: AppIcon(
+                            AppIcons.back(context),
+                            size: 24 * scale,
+                          ),
                         ),
                       ),
                       SizedBox(width: 16 * scale),
@@ -765,7 +780,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      AppIcon(
                         Icons.error_outline,
                         color: Colors.white,
                         size: 28 * scale,
@@ -799,8 +814,10 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                     AnimatedOpacity(
                       opacity: _showsChrome || isFocused ? 1 : 0,
                       duration: _chromeFadeDuration,
-                      child: Icon(
-                        isFocused ? Icons.volume_up : Icons.volume_off,
+                      child: AppIcon(
+                        isFocused && !_muted
+                            ? Icons.volume_up
+                            : Icons.volume_off,
                         size: 16 * scale,
                         color: Colors.white,
                         shadows: const [Shadow(blurRadius: 4)],
@@ -841,7 +858,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   }
 }
 
-enum _TileMenuAction { move, feature, pip, grid, fullscreen, remove }
+enum _TileMenuAction { move, feature, pip, grid, mute, fullscreen, remove }
 
 class _MenuOption extends StatelessWidget {
   const _MenuOption({
