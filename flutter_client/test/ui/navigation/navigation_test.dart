@@ -11,6 +11,7 @@ import 'package:m3u_tv/app/floating_player_host.dart';
 import 'package:m3u_tv/app/navigation_sidebar.dart';
 import 'package:m3u_tv/app/system_ui_policy.dart';
 import 'package:m3u_tv/features/home/home_spotlight_hero.dart';
+import 'package:m3u_tv/features/multiview/multiview_screen.dart';
 import 'package:m3u_tv/features/player/playback_controls.dart';
 import 'package:m3u_tv/features/player/player_screen.dart';
 import 'package:m3u_tv/features/vod/vod_details_screen.dart';
@@ -30,6 +31,7 @@ import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/epg_service.dart' show EpgService;
 import 'package:m3u_tv/services/favorites_service.dart';
 import 'package:m3u_tv/services/resume_service.dart';
+import 'package:m3u_tv/services/saved_multiviews_service.dart';
 import 'package:m3u_tv/services/secure_storage.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
 import 'package:m3u_tv/services/viewer_service.dart';
@@ -1230,7 +1232,7 @@ void main() {
       await _pumpAppFrame(tester);
     }
 
-    Future<void> pumpConnectedApp(WidgetTester tester) async {
+    Future<AppStateController> pumpConnectedApp(WidgetTester tester) async {
       final appState = _testAppState(xtreamService: _NavigationXtreamService());
       addTearDown(appState.dispose);
       await appState.connectXtream(
@@ -1244,6 +1246,7 @@ void main() {
         _TestApp(deviceType: DeviceType.tv, appState: appState),
       );
       await _pumpAppFrame(tester);
+      return appState;
     }
 
     testWidgets('a live link plays the channel', (tester) async {
@@ -1261,6 +1264,37 @@ void main() {
       await openLink(tester, 'm3utv://play?type=live&stream_id=999999');
 
       expect(find.textContaining('Player route:'), findsNothing);
+      expect(find.text("Couldn't open link"), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets('a multiview link opens the saved one, a play link then '
+        'replaces it', (tester) async {
+      _mockMultiviewPlatform(tester);
+      final appState = await pumpConnectedApp(tester);
+      await appState.savedMultiviews.create('News Wall', [101]);
+
+      await openLink(tester, 'm3utv://multiview?name=news%20wall');
+      await _pumpAppFrame(tester);
+      expect(find.byType(MultiviewScreen), findsOneWidget);
+      expect(find.text('News Wall'), findsOneWidget);
+
+      await openLink(tester, 'm3utv://play?stream_id=101');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(MultiviewScreen), findsNothing);
+      expect(find.text('Player route: Route News'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets('a link to an unknown multiview says so', (tester) async {
+      await pumpConnectedApp(tester);
+
+      await openLink(tester, 'm3utv://multiview?name=Nope');
+
+      expect(find.byType(MultiviewScreen), findsNothing);
       expect(find.text("Couldn't open link"), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 30));
@@ -3376,7 +3410,50 @@ AppStateController _testAppState({
     resumeService: ResumeService(memory: memory),
     viewerService: ViewerService(memory: memory),
     viewSettingsService: ViewSettingsService(memory: memory),
+    savedMultiviews: SavedMultiviewsService(),
     epgService: epgService,
+  );
+}
+
+/// The grid builds its own players and holds the wake lock, unlike the
+/// player route, which these tests replace.
+void _mockMultiviewPlatform(WidgetTester tester) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  const wakelock =
+      'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+  messenger.setMockMessageHandler(
+    wakelock,
+    (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]),
+  );
+  addTearDown(() => messenger.setMockMessageHandler(wakelock, null));
+  for (final backend in ['desktop_libmpv', 'android_media3']) {
+    final methods = MethodChannel('m3u_tv/$backend');
+    final events = EventChannel('m3u_tv/$backend/events');
+    messenger
+      ..setMockMethodCallHandler(
+        methods,
+        (call) async =>
+            call.method == 'load' ? {'ok': true, 'handle': 1} : null,
+      )
+      ..setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(onListen: (_, _) {}),
+      );
+    addTearDown(() {
+      messenger
+        ..setMockMethodCallHandler(methods, null)
+        ..setMockStreamHandler(events, null);
+    });
+  }
+  messenger.setMockMethodCallHandler(
+    SystemChannels.platform_views,
+    (call) async => null,
+  );
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(
+      SystemChannels.platform_views,
+      null,
+    ),
   );
 }
 

@@ -90,7 +90,9 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   int _primaryIndex = 0;
   MultiviewPipCorner _pipCorner = MultiviewPipCorner.bottomRight;
   int _nextPlayerSeq = 0;
-  bool _closing = false;
+  Future<void>? _closing;
+  bool _tileMenuOpen = false;
+  late final OpenMultiview _openMultiview;
   bool _muted = false;
 
   static const Duration _chromeHideDelay = Duration(seconds: 5);
@@ -115,6 +117,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
     // screensaver and sleep timer over live streams.
     unawaited(widget.wakelockController.enable());
     HardwareKeyboard.instance.addHandler(_handleKeyActivity);
+    _openMultiview = ref.read(openMultiviewProvider)..close = _closeForLink;
     _restartChromeHideTimer();
     for (final channel
         in widget.channels ?? ref.read(multiviewChannelsProvider)) {
@@ -140,6 +143,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   void dispose() {
     unawaited(widget.wakelockController.disable());
     HardwareKeyboard.instance.removeHandler(_handleKeyActivity);
+    if (_openMultiview.close == _closeForLink) _openMultiview.close = null;
     _chromeHideTimer?.cancel();
     _backFocusNode.dispose();
     if (_lockedLandscapeForHandheld) {
@@ -212,9 +216,14 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   // pop unmounts those views, not after. Routed through PopScope (below)
   // rather than State.dispose(), which the framework calls synchronously
   // as the route is already being removed -- too late to delay anything.
-  Future<void> _handleClose() async {
-    if (_closing) return;
-    _closing = true;
+  Future<void> _closeForLink() async {
+    if (_tileMenuOpen) Navigator.of(context, rootNavigator: true).pop();
+    await _handleClose();
+  }
+
+  Future<void> _handleClose() => _closing ??= _close();
+
+  Future<void> _close() async {
     await Future.wait([
       for (final tile in _tiles)
         tile.orchestrator?.dispose() ?? Future<void>.value(),
@@ -417,6 +426,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   Future<void> _showTileMenu(int index) async {
     final l10n = AppLocalizations.of(context);
     final count = _tiles.length;
+    _tileMenuOpen = true;
     final action = await showAppDialog<_TileMenuAction>(
       context: context,
       builder: (dialogContext) => AppMenuDialog(
@@ -489,6 +499,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         ],
       ),
     );
+    _tileMenuOpen = false;
     if (!mounted) return;
     switch (action) {
       case _TileMenuAction.move:

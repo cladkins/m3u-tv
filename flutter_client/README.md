@@ -422,8 +422,13 @@ The app registers the `m3utv` URL scheme on tvOS, iOS and Android. A play link o
 | `m3utv://play?type=live&stream_id=16777` | Plays the live channel |
 | `m3utv://play?type=vod&stream_id=42` | Plays the movie (with the resume prompt when progress exists) |
 | `m3utv://play?type=series&stream_id=7` | Opens the series details (`series_id` works too) |
+| `m3utv://play?url=<encoded stream URL>` | Plays the live channel or movie an Xtream stream URL (`/live/user/pass/16777.m3u8`) points to |
+| `m3utv://multiview?name=Sunday%20Football` | Opens the saved multiview with that name (any case) |
+| `m3utv://multiview?stream_ids=101,102,103` | Opens these live channels in the Multiview grid (up to 9) |
 
 `type` defaults to `live`. The id must exist in the active playlist, otherwise the app shows a "Couldn't open link" toast. Native code hands the URL to Dart over the `m3u_tv/deep_link` channel (`lib/services/deep_link_service.dart`), and `AppShell` resolves it against the catalog.
+
+`url` is for senders that only know the stream's address. The app takes the stream id out of it and plays that item from the active playlist; it never opens the address itself. The link then carries the playlist's username and password, so prefer `stream_id` where you can.
 
 Test commands:
 
@@ -441,6 +446,25 @@ target:
 data:
   media_content_type: url
   media_content_id: "m3utv://play?type=live&stream_id=16777"
+```
+
+Open a saved multiview every Sunday at noon:
+
+```yaml
+alias: Sunday Football multiview
+triggers:
+  - trigger: time
+    at: "12:00:00"
+conditions:
+  - condition: time
+    weekday: [sun]
+actions:
+  - action: media_player.play_media
+    target:
+      entity_id: media_player.apple_tv
+    data:
+      media_content_type: url
+      media_content_id: "m3utv://multiview?name=Sunday%20Football"
 ```
 
 ## Developer dart-defines

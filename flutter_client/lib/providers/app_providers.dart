@@ -318,6 +318,22 @@ final multiviewChannelsProvider = Provider<List<Channel>>((ref) {
   return ref.watch(multiviewControllerProvider).channels;
 });
 
+/// The Multiview grid on screen, if any, so a link can close it before it
+/// opens something else: its players must not run beneath another one.
+class OpenMultiview {
+  Future<void> Function()? close;
+}
+
+final openMultiviewProvider = Provider<OpenMultiview>((ref) => OpenMultiview());
+
+/// Channels Live TV should open in the Multiview grid (a deep link). It
+/// clears this when it takes them.
+typedef MultiviewOpenRequest = ({String? title, List<Channel> channels});
+
+final multiviewOpenRequestProvider = StateProvider<MultiviewOpenRequest?>(
+  (ref) => null,
+);
+
 final savedMultiviewsServiceProvider = Provider<SavedMultiviewsService>((ref) {
   return ref.read(appStateControllerProvider).appState.savedMultiviews;
 });
