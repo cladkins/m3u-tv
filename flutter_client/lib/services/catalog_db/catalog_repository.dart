@@ -437,7 +437,13 @@ class CatalogRepository implements EpgProgrammeStore {
             _itemFilter(t, sourceKey, kind, categoryId, search, ids) &
             (visibleOnly ? _visiblePredicate(t, kind) : const Constant(true)),
       )
-      ..orderBy(_orderingWithFavorites(sort, favoritesFirst))
+      ..orderBy(
+        _orderingWithFavorites(
+          sort,
+          favoritesFirst,
+          channelNumber: _searchedChannelNumber(kind, search),
+        ),
+      )
       ..limit(limit, offset: offset);
     final rows = await query.get();
     return rows
@@ -464,7 +470,11 @@ class CatalogRepository implements EpgProgrammeStore {
             _visiblePredicate(table, kind),
       )
       ..orderBy([
-        for (final term in _orderingWithFavorites(sort, favoritesFirst))
+        for (final term in _orderingWithFavorites(
+          sort,
+          favoritesFirst,
+          channelNumber: _searchedChannelNumber(kind, search),
+        ))
           term(table),
       ]);
     final rows = await query.get();
@@ -473,8 +483,16 @@ class CatalogRepository implements EpgProgrammeStore {
 
   List<OrderingTerm Function($CatalogItemsTable)> _orderingWithFavorites(
     CatalogSort sort,
-    Set<int> favoritesFirst,
-  ) => [
+    Set<int> favoritesFirst, {
+    int? channelNumber,
+  }) => [
+    // A searched number goes above channels with those digits in their name.
+    if (channelNumber != null)
+      (t) => OrderingTerm(
+        expression: t.channelNumber.equalsNullable(channelNumber),
+        mode: OrderingMode.desc,
+        nulls: NullsOrder.last,
+      ),
     if (favoritesFirst.isNotEmpty)
       (t) => OrderingTerm(
         expression: t.streamId.isIn(favoritesFirst),
@@ -589,9 +607,22 @@ class CatalogRepository implements EpgProgrammeStore {
     if (ids != null) predicate = predicate & t.streamId.isIn(ids);
     final trimmed = search?.trim() ?? '';
     if (trimmed.isNotEmpty) {
-      predicate = predicate & _likeContains(t.nameFold, trimmed);
+      var matches = _likeContains(t.nameFold, trimmed);
+      final number = _searchedChannelNumber(kind, trimmed);
+      if (number != null) {
+        matches = matches | t.channelNumber.equalsNullable(number);
+      }
+      predicate = predicate & matches;
     }
     return predicate;
+  }
+
+  /// The channel number a live search asks for, or null when [search] isn't
+  /// one.
+  static int? _searchedChannelNumber(String kind, String? search) {
+    if (kind != kCatalogKindLive) return null;
+    final trimmed = search?.trim() ?? '';
+    return RegExp(r'^\d+$').hasMatch(trimmed) ? int.tryParse(trimmed) : null;
   }
 
   /// Matches rows whose primary [CatalogItems.categoryId] is [categoryId] or
