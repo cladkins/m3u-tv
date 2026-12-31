@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 enum DeepLinkContentType { live, vod, series }
 
@@ -140,6 +141,30 @@ class DeepLinkRequest extends DeepLink {
 ///   Dart -> native: `getInitialLink` (the link that arrived before Dart
 ///   was listening, handed over once)
 ///   Native -> Dart: `onLink` (url)
+/// Keeps `m3utv://` links away from the router. Flutter's own deep linking
+/// also offers a link as a page address, and go_router replaces the whole app
+/// with its "Page Not Found" for one. The platforms' manifests turn that off;
+/// this covers an engine that does it anyway.
+class DeepLinkRouteGuard with WidgetsBindingObserver {
+  DeepLinkRouteGuard._();
+
+  static final DeepLinkRouteGuard _instance = DeepLinkRouteGuard._();
+
+  /// Call before the router is built: the first observer to claim a route
+  /// wins.
+  static void install() {
+    WidgetsBinding.instance
+      ..removeObserver(_instance)
+      ..addObserver(_instance);
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) =>
+      SynchronousFuture(
+        routeInformation.uri.scheme.toLowerCase() == DeepLink.scheme,
+      );
+}
+
 class DeepLinkService {
   DeepLinkService({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(channelName);

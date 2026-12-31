@@ -1289,6 +1289,39 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
     });
 
+    // The engine offers a link to the router as a page address too, which
+    // replaced the whole app with go_router's "Page Not Found".
+    testWidgets(
+      'a link the engine also sends to the router leaves the app up',
+      (
+        tester,
+      ) async {
+        _mockMultiviewPlatform(tester);
+        final appState = await pumpConnectedApp(tester);
+        await appState.savedMultiviews.create('News Wall', [101]);
+
+        const link = 'm3utv://multiview?name=news%20wall';
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.navigation.name,
+          SystemChannels.navigation.codec.encodeMethodCall(
+            const MethodCall('pushRouteInformation', <String, Object?>{
+              'location': link,
+              'state': null,
+            }),
+          ),
+          (_) {},
+        );
+        await _pumpAppFrame(tester);
+        expect(find.textContaining('GoException'), findsNothing);
+
+        await openLink(tester, link);
+        await _pumpAppFrame(tester);
+        expect(find.byType(MultiviewScreen), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 30));
+      },
+    );
+
     testWidgets('a link to an unknown multiview says so', (tester) async {
       await pumpConnectedApp(tester);
 
