@@ -2163,6 +2163,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsView => 'View';
 
   @override
+  String get mediaBrowseTab => 'Browse';
+
+  @override
+  String get settingsMediaBrowseLayout => 'Movies and Series layout';
+
+  @override
+  String get settingsMediaBrowseLayoutList => 'Category list';
+
+  @override
+  String get settingsMediaBrowseLayoutRows => 'Category rows';
+
+  @override
   String get settingsLiveTvLayout => 'Live TV layout';
 
   @override
