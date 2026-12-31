@@ -37,6 +37,12 @@ enum CatalogSort {
   nameNaturalDesc,
 }
 
+/// The channel number [search] asks for, or null when it isn't one.
+int? searchedChannelNumber(String? search) {
+  final trimmed = search?.trim() ?? '';
+  return RegExp(r'^\d+$').hasMatch(trimmed) ? int.tryParse(trimmed) : null;
+}
+
 /// Domain-facing wrapper over [CatalogDatabase]. Encodes/decodes rows through
 /// `catalog_codec`, keeps the promoted columns in sync, and exposes both the
 /// full-list reads the app still relies on and the windowed page/count reads
@@ -619,11 +625,8 @@ class CatalogRepository implements EpgProgrammeStore {
 
   /// The channel number a live search asks for, or null when [search] isn't
   /// one.
-  static int? _searchedChannelNumber(String kind, String? search) {
-    if (kind != kCatalogKindLive) return null;
-    final trimmed = search?.trim() ?? '';
-    return RegExp(r'^\d+$').hasMatch(trimmed) ? int.tryParse(trimmed) : null;
-  }
+  static int? _searchedChannelNumber(String kind, String? search) =>
+      kind == kCatalogKindLive ? searchedChannelNumber(search) : null;
 
   /// Matches rows whose primary [CatalogItems.categoryId] is [categoryId] or
   /// whose multi-category JSON array contains it. The `"id"` form keeps the
