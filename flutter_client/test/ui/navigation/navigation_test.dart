@@ -31,6 +31,7 @@ import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/epg_service.dart' show EpgService;
 import 'package:m3u_tv/services/favorites_service.dart';
 import 'package:m3u_tv/services/resume_service.dart';
+import 'package:m3u_tv/services/saved_multiviews_service.dart';
 import 'package:m3u_tv/services/secure_storage.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
 import 'package:m3u_tv/services/viewer_service.dart';
@@ -1231,7 +1232,7 @@ void main() {
       await _pumpAppFrame(tester);
     }
 
-    Future<void> pumpConnectedApp(WidgetTester tester) async {
+    Future<AppStateController> pumpConnectedApp(WidgetTester tester) async {
       final appState = _testAppState(xtreamService: _NavigationXtreamService());
       addTearDown(appState.dispose);
       await appState.connectXtream(
@@ -1245,6 +1246,7 @@ void main() {
         _TestApp(deviceType: DeviceType.tv, appState: appState),
       );
       await _pumpAppFrame(tester);
+      return appState;
     }
 
     testWidgets('a live link plays the channel', (tester) async {
@@ -1267,16 +1269,16 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
     });
 
-    testWidgets('a link closes an open Multiview grid first', (tester) async {
+    testWidgets('a multiview link opens the saved one, a play link then '
+        'replaces it', (tester) async {
       _mockMultiviewPlatform(tester);
-      await pumpConnectedApp(tester);
-      tester
-          .state<NavigatorState>(find.byType(Navigator).first)
-          .push(
-            MaterialPageRoute<void>(builder: (_) => const MultiviewScreen()),
-          );
+      final appState = await pumpConnectedApp(tester);
+      await appState.savedMultiviews.create('News Wall', [101]);
+
+      await openLink(tester, 'm3utv://multiview?name=news%20wall');
       await _pumpAppFrame(tester);
       expect(find.byType(MultiviewScreen), findsOneWidget);
+      expect(find.text('News Wall'), findsOneWidget);
 
       await openLink(tester, 'm3utv://play?stream_id=101');
       await tester.pump(const Duration(seconds: 1));
@@ -1289,26 +1291,46 @@ void main() {
 
     // The engine offers a link to the router as a page address too, which
     // replaced the whole app with go_router's "Page Not Found".
-    testWidgets('a link sent to the router leaves the app up', (tester) async {
+    testWidgets(
+      'a link the engine also sends to the router leaves the app up',
+      (
+        tester,
+      ) async {
+        _mockMultiviewPlatform(tester);
+        final appState = await pumpConnectedApp(tester);
+        await appState.savedMultiviews.create('News Wall', [101]);
+
+        const link = 'm3utv://multiview?name=news%20wall';
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.navigation.name,
+          SystemChannels.navigation.codec.encodeMethodCall(
+            const MethodCall('pushRouteInformation', <String, Object?>{
+              'location': link,
+              'state': null,
+            }),
+          ),
+          (_) {},
+        );
+        await _pumpAppFrame(tester);
+        expect(find.textContaining('GoException'), findsNothing);
+
+        await openLink(tester, link);
+        await _pumpAppFrame(tester);
+        expect(find.byType(MultiviewScreen), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 30));
+      },
+    );
+
+    testWidgets('a link to an unknown multiview says so', (tester) async {
       await pumpConnectedApp(tester);
 
-      const link = 'm3utv://play?stream_id=101';
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        SystemChannels.navigation.name,
-        SystemChannels.navigation.codec.encodeMethodCall(
-          const MethodCall('pushRouteInformation', <String, Object?>{
-            'location': link,
-            'state': null,
-          }),
-        ),
-        (_) {},
-      );
-      await _pumpAppFrame(tester);
-      expect(find.textContaining('GoException'), findsNothing);
+      await openLink(tester, 'm3utv://multiview?name=Nope');
 
-      await openLink(tester, link);
-      expect(find.text('Player route: Route News'), findsOneWidget);
+      expect(find.byType(MultiviewScreen), findsNothing);
+      expect(find.text("Couldn't open link"), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 30));
     });
   });
 
@@ -3421,6 +3443,7 @@ AppStateController _testAppState({
     resumeService: ResumeService(memory: memory),
     viewerService: ViewerService(memory: memory),
     viewSettingsService: ViewSettingsService(memory: memory),
+    savedMultiviews: SavedMultiviewsService(),
     epgService: epgService,
   );
 }
