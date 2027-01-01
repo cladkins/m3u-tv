@@ -11,10 +11,12 @@ import 'package:m3u_tv/features/live_tv/catchup_shows_dialog.dart';
 import 'package:m3u_tv/features/multiview/multiview_controller.dart';
 import 'package:m3u_tv/features/multiview/multiview_manage_dialog.dart';
 import 'package:m3u_tv/features/multiview/multiview_screen.dart';
+import 'package:m3u_tv/features/multiview/saved_multiview_dialogs.dart';
 import 'package:m3u_tv/features/player/player_source_settings.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/navigation/app_router.dart'
     show PlayerArgs, buildPlaybackOrchestrator;
+import 'package:m3u_tv/navigation/route_names.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_repository.dart';
 import 'package:m3u_tv/services/domain_models.dart';
@@ -23,11 +25,13 @@ import 'package:m3u_tv/services/favorites_service.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
 import 'package:m3u_tv/services/xtream_service.dart';
 import 'package:m3u_tv/shared/app_button.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/app_menu_dialog.dart';
 import 'package:m3u_tv/shared/app_modal.dart';
 import 'package:m3u_tv/shared/app_page_route.dart';
 import 'package:m3u_tv/shared/catalog_window.dart';
+import 'package:m3u_tv/shared/category_open_request.dart';
 import 'package:m3u_tv/shared/channel_context.dart';
 import 'package:m3u_tv/shared/channel_grid_tile.dart';
 import 'package:m3u_tv/shared/channel_rows.dart';
@@ -140,8 +144,9 @@ class LiveTvScreen extends ConsumerStatefulWidget {
   /// Wired from AppShell to `AppShell._enterFullScreenDetail`/
   /// `_exitFullScreenDetail`. Multiview opens via a plain `Navigator.push`
   /// (see `dvr_recordings_screen.dart` for the same pattern), so it needs
-  /// these to hide the sidebar/bottom nav itself.
-  final VoidCallback? onEnterFullScreenDetail;
+  /// these to hide the sidebar/bottom nav itself. Completes once a
+  /// floating player is closed, since Multiview starts its own players.
+  final Future<void> Function()? onEnterFullScreenDetail;
   final VoidCallback? onExitFullScreenDetail;
 
   /// Wired by AppShell against `XtreamService.searchEpgShows`. Returns EPG
@@ -170,9 +175,16 @@ class LiveTvScreen extends ConsumerStatefulWidget {
 }
 
 class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        CategoryOpenRequestListener {
   static const _favoritesCategoryId = '__FAVORITES__';
   String? _selectedCategory;
+
+  /// Another screen opened this one on a category, which the stored last
+  /// category (restored asynchronously) must not then replace.
+  bool _categoryRequested = false;
   String _query = '';
   Set<int> _favoriteIds = {};
 
@@ -195,6 +207,12 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
   String _appliedQuery = '';
   Timer? _searchDebounce;
   final ShowResultChannelLookup _showResultChannels = ShowResultChannelLookup();
+
+  /// Whether nothing covers this screen. A link can open the Multiview grid
+  /// before the channels have loaded, and a first card taking the focus then
+  /// would take it out of the grid.
+  bool _isCurrentRoute = true;
+
   _ViewMode _viewMode = _ViewMode.list;
   ChannelSortOption _sortOption = ChannelSortOption.playlistOrder;
   bool _favoritesFirst = true;
@@ -251,6 +269,40 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
     _showSearchController.addListener(_onShowSearchChanged);
     WidgetsBinding.instance.addObserver(this);
     _window.addListener(_onWindowChanged);
+    listenForCategoryRequests();
+    _listenForMultiviewRequests();
+  }
+
+  @override
+  String get categoryRoute => RouteNames.liveTv;
+
+  /// Home's View all on a category row: that category, with no search
+  /// narrowing it further.
+  @override
+  void openRequestedCategory(String categoryId) {
+    if (isCategorySelectionGone(
+      categoryId,
+      ref.read(liveCategoriesProvider),
+      favoritesId: _favoritesCategoryId,
+    )) {
+      return;
+    }
+    _categoryRequested = true;
+    _searchDebounce?.cancel();
+    _query = '';
+    _appliedQuery = '';
+    _showSearchController.onQueryChanged('', widget.onSearchShows);
+    _selectCategory(categoryId);
+  }
+
+  void _selectCategory(String id) {
+    setState(() => _selectedCategory = id);
+    _reconfigureWindow();
+    // The list/grid views reset via the ValueKey below, but
+    // TimelineEpgView is addressed by a fixed GlobalKey (see
+    // _timelineEpgViewKey) so its state - and vertical scroll offset -
+    // survives the switch; reset it explicitly.
+    _timelineEpgViewKey.currentState?.resetVerticalScroll();
   }
 
   // A plain observer rather than AppLifecycleListener, which asserts on
@@ -568,7 +620,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
       final loaded = await _loadViewSettings();
       if (mounted && generation == _viewSettingsGeneration) {
         setState(() {
-          _selectedCategory = lastCat;
+          if (!_categoryRequested) _selectedCategory = lastCat;
           if (loaded != null) {
             _viewMode = _layoutToViewMode(loaded.layout);
             _epgStartView = loaded.epgStartView;
@@ -583,7 +635,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
       final lastMode = await widget.favoritesService.getLastViewMode();
       if (mounted) {
         setState(() {
-          _selectedCategory = lastCat;
+          if (!_categoryRequested) _selectedCategory = lastCat;
           if (lastMode != null) {
             _viewMode = _ViewMode.values.firstWhere(
               (m) => m.name == lastMode,
@@ -772,7 +824,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
         return AppMenuDialog(
           title: Row(
             children: [
-              Icon(Icons.tv, size: 18 * scale),
+              AppIcon(Icons.tv, size: 18 * scale),
               SizedBox(width: 8 * scale),
               Expanded(
                 child: Text(
@@ -854,6 +906,16 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
                         dialogContext,
                       ).pop(_ChannelContextAction.toggleMultiview),
                     ),
+                  if (multiviewSupported)
+                    _ContextMenuOption(
+                      icon: Icons.playlist_add,
+                      label: AppLocalizations.of(
+                        dialogContext,
+                      ).multiviewSaveTo,
+                      onTap: () => Navigator.of(
+                        dialogContext,
+                      ).pop(_ChannelContextAction.saveToMultiview),
+                    ),
                   _ContextMenuOption(
                     icon: Icons.close,
                     label: AppLocalizations.of(dialogContext).cancel,
@@ -930,21 +992,61 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
             ),
           );
         }
+      case _ChannelContextAction.saveToMultiview:
+        await showSaveToMultiviewDialog(context, channel);
       case null:
         break;
     }
   }
 
-  Future<void> _openMultiview(BuildContext context) async {
-    // Multiview's tiles must not start while the preview's player is still
-    // alive (see EpgPreviewPlayerController).
+  void _listenForMultiviewRequests() {
+    ref.listenManual<MultiviewOpenRequest?>(
+      multiviewOpenRequestProvider,
+      (_, request) {
+        if (request == null) return;
+        // After the frame: this screen may still be mounting.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final pending = ref.read(multiviewOpenRequestProvider.notifier);
+          if (pending.state != request) return;
+          pending.state = null;
+          unawaited(
+            _openMultiview(context, (
+              title: request.title,
+              channels: request.channels,
+            )),
+          );
+        });
+      },
+      fireImmediately: true,
+    );
+  }
+
+  /// The Multiview button: asks which one when there are saved ones.
+  Future<void> _chooseMultiview() async {
+    final choice = await chooseMultiview(context, ref);
+    if (choice == null || !mounted) return;
+    await _openMultiview(context, choice);
+  }
+
+  Future<void> _openMultiview(
+    BuildContext context,
+    MultiviewChoice choice,
+  ) async {
+    // Multiview's tiles must not start while the preview's player (or a
+    // floating one, closed by onEnterFullScreenDetail) is still alive (see
+    // EpgPreviewPlayerController).
     _resumePreviewChannel = null;
     await _previewPlayer?.stop();
     if (!context.mounted) return;
-    widget.onEnterFullScreenDetail?.call();
     try {
+      await widget.onEnterFullScreenDetail?.call();
+      if (!context.mounted) return;
       await Navigator.of(context).push<void>(
-        appPageRoute<void>(builder: (context) => const MultiviewScreen()),
+        appPageRoute<void>(
+          builder: (context) =>
+              MultiviewScreen(channels: choice.channels, title: choice.title),
+        ),
       );
     } finally {
       widget.onExitFullScreenDetail?.call();
@@ -953,6 +1055,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
 
   @override
   Widget build(BuildContext context) {
+    _isCurrentRoute = ModalRoute.isCurrentOf(context) ?? true;
     final isBootstrapping = ref.watch(isBootstrappingProvider);
     final isConfigured = ref.watch(isConfiguredProvider);
     final isLoading = ref.watch(isLoadingContentProvider);
@@ -987,8 +1090,13 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
     // SearchScreen's DpadTabBar + Expanded(TabBarView) structure, which
     // keeps the results in one direct DpadRegion-per-tab instead of nested
     // regions competing with a separate FocusScope for the channel grid.
+    // A channel number keeps the channels, unless none match it: a show can
+    // be called "1923" too.
+    final numberSearch = searchedChannelNumber(_query) != null;
     final showSearchActive =
-        widget.onSearchShows != null && _query.trim().length >= 2;
+        widget.onSearchShows != null &&
+        _query.trim().length >= 2 &&
+        !(numberSearch && (awaitingWindow || filtered.length > 0));
     final nav = MediaCategoryNav(
       key: _navKey,
       useSidebarLayout: widget.useSidebarLayout,
@@ -997,15 +1105,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
       searchHint: l.liveTvSearchHint,
       tabs: _categoryTabs(categories),
       selectedId: _selectedCategory ?? '',
-      onSelected: (id) {
-        setState(() => _selectedCategory = id);
-        _reconfigureWindow();
-        // The list/grid views reset via the ValueKey below, but
-        // TimelineEpgView is addressed by a fixed GlobalKey (see
-        // _timelineEpgViewKey) so its state - and vertical scroll offset -
-        // survives the switch; reset it explicitly.
-        _timelineEpgViewKey.currentState?.resetVerticalScroll();
-      },
+      onSelected: _selectCategory,
       filterButtonLabel: l.mediaCategoryFilterButton,
       filterScreenTitle: l.mediaCategoryFilterScreenTitle,
       leading: _buildViewModeToggle(),
@@ -1139,13 +1239,18 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
 
   Widget? _buildMultiviewButton() {
     final multiviewCount = ref.watch(multiviewChannelsProvider).length;
-    if (!multiviewSupported || multiviewCount == 0) return null;
+    final saved = ref.watch(savedMultiviewsProvider).value ?? const [];
+    if (!multiviewSupported || (multiviewCount == 0 && saved.isEmpty)) {
+      return null;
+    }
     return AppButton(
       icon: Icons.grid_view,
-      badgeCount: multiviewCount,
+      badgeCount: multiviewCount == 0 ? null : multiviewCount,
       label: AppLocalizations.of(context).multiviewTitle,
-      onPressed: () => unawaited(_openMultiview(context)),
-      onLongPress: () => unawaited(showMultiviewManageDialog(context)),
+      onPressed: () => unawaited(_chooseMultiview()),
+      onLongPress: multiviewCount == 0
+          ? null
+          : () => unawaited(showMultiviewManageDialog(context)),
     );
   }
 
@@ -1255,10 +1360,11 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
           final isFav = _favoriteIds.contains(channel.id);
           return _ChannelRow(
             channel: channel,
+            showNumber: searchedChannelNumber(_query) != null,
             epg: epg,
             isFavorite: isFav,
             isRecording: recordingChannelIds.contains(channel.id),
-            autofocus: index == 0,
+            autofocus: index == 0 && _isCurrentRoute,
             onTap: () {
               widget.onChannelContextChanged?.call(
                 _channelContext(index: index),
@@ -1286,6 +1392,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
       onEdge: _handleGridLeftEdge,
       child: TimelineEpgView(
         key: _timelineEpgViewKey,
+        autofocus: _isCurrentRoute,
         channels: channels,
         epgService: epgService,
         channelColumnLayout: _channelColumnLayout,
@@ -1302,7 +1409,10 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
         ),
         epgStartView: _epgStartView,
         previewPlayer: _previewPlayer,
-        previewPlayback: _epgPreviewPlayback,
+        // A floating player is already the one native player allowed.
+        previewPlayback: ref.watch(playerMinimizedProvider)
+            ? EpgPreviewPlayback.off
+            : _epgPreviewPlayback,
         previewDelay: _epgPreviewDelay,
         onChannelSelect: (channel) => unawaited(_watchLiveFromGuide(channel)),
         onCatchupProgramSelect: widget.onCatchupProgramSelect == null
@@ -1361,10 +1471,11 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
           final isFav = _favoriteIds.contains(channel.id);
           return ChannelGridTile(
             channel: channel,
+            showNumber: searchedChannelNumber(_query) != null,
             epg: epg,
             isFavorite: isFav,
             isRecording: recordingChannelIds.contains(channel.id),
-            autofocus: index == 0,
+            autofocus: index == 0 && _isCurrentRoute,
             onTap: () {
               widget.onChannelContextChanged?.call(
                 _channelContext(index: index),
@@ -1387,6 +1498,7 @@ enum _ChannelContextAction {
   toggleFavorite,
   catchupShows,
   toggleMultiview,
+  saveToMultiview,
 }
 
 class _ContextMenuOption extends StatelessWidget {
@@ -1438,6 +1550,7 @@ class _ChannelRowPlaceholder extends StatelessWidget {
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
+    required this.showNumber,
     this.epg,
     required this.isFavorite,
     required this.isRecording,
@@ -1447,6 +1560,9 @@ class _ChannelRow extends StatelessWidget {
   });
 
   final Channel channel;
+
+  /// Puts the channel number before the name, for a search by number.
+  final bool showNumber;
   final EpgCurrentNext? epg;
   final bool isFavorite;
   final bool isRecording;
@@ -1498,7 +1614,9 @@ class _ChannelRow extends StatelessWidget {
                           ],
                           Expanded(
                             child: Text(
-                              channel.name,
+                              showNumber && channel.channelNumber != null
+                                  ? '${channel.channelNumber}  ${channel.name}'
+                                  : channel.name,
                               style: Theme.of(context).textTheme.titleSmall,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1539,7 +1657,7 @@ class _ChannelRow extends StatelessWidget {
                 if (isFavorite)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Icon(
+                    child: AppIcon(
                       Icons.star,
                       color: colorScheme.tertiary,
                       size: 20 * scale,

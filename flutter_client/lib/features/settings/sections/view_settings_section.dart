@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:m3u_tv/app/app_shell.dart' show DeviceType;
+import 'package:m3u_tv/features/settings/sections/color_theme_page.dart';
 import 'package:m3u_tv/features/settings/sections/nav_layout_page.dart';
 import 'package:m3u_tv/features/settings/settings_ui.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
+import 'package:m3u_tv/shared/host_platform.dart';
 import 'package:material_ui/material_ui.dart';
 
 // ---------------------------------------------------------------------------
@@ -32,16 +34,27 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
   LiveTvLayout _liveTvLayout = LiveTvLayout.list;
   EpgStartView _epgStartView = EpgStartView.currentTime;
   EpgPreviewPlayback _epgPreviewPlayback = EpgPreviewPlayback.off;
+  GuideSyncIndicator _guideSyncIndicator = GuideSyncIndicator.compact;
   Duration _epgPreviewDelay = const Duration(
     seconds: ViewSettingsService.defaultEpgPreviewDelaySeconds,
   );
   ChannelColumnLayout _channelColumnLayout = ChannelColumnLayout.logoOnly;
+  MediaBrowseLayout _mediaBrowseLayout = MediaBrowseLayout.list;
+  PosterSize _posterSize = PosterSize.large;
   bool _rememberMediaSort = true;
   DefaultStartPage _defaultStartPage = DefaultStartPage.home;
   HomeScreenStyle _homeScreenStyle = HomeScreenStyle.rich;
+  bool _mobileHomeSpotlight = false;
   bool _navigationSoundEnabled = true;
   OptimizeFor _optimizeFor = OptimizeFor.quality;
   AppFontSize _fontSize = AppFontSize.normal;
+  bool _androidHomeWatchNext = true;
+  bool _androidHomeOnNow = true;
+  bool _androidHomeSports = true;
+
+  // Only Android TV has the home screen rows these fill.
+  bool get _showAndroidHomeScreen =>
+      HostPlatform.isAndroid && widget.deviceType == DeviceType.tv;
 
   // The navigation click sound only ever plays on TV/desktop (see main.dart);
   // hide the toggle where it would have no effect.
@@ -72,14 +85,21 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
     final startView = await widget.service.epgStartView();
     final epgPreviewPlayback = await widget.service.epgPreviewPlayback();
     final epgPreviewDelay = await widget.service.epgPreviewDelay();
+    final guideSyncIndicator = await widget.service.guideSyncIndicator();
     final channelColumnLayout = await widget.service.channelColumnLayout();
+    final mediaBrowseLayout = await widget.service.mediaBrowseLayout();
+    final posterSize = await widget.service.posterSize();
     final rememberMediaSort = await widget.service.rememberMediaSort();
     final defaultStartPage = await widget.service.defaultStartPage();
     final homeScreenStyle = await widget.service.homeScreenStyle();
+    final mobileHomeSpotlight = await widget.service.mobileHomeSpotlight();
     final navigationSoundEnabled = await widget.service
         .navigationSoundEnabled();
     final optimizeFor = await widget.service.optimizeFor();
     final storedFontSize = await widget.service.fontSizeOrNull();
+    final androidHomeWatchNext = await widget.service.androidHomeWatchNext();
+    final androidHomeOnNow = await widget.service.androidHomeOnNow();
+    final androidHomeSports = await widget.service.androidHomeSports();
     final fontSize = AppFontSize.resolveDefault(
       stored: storedFontSize,
       isTv: widget.deviceType == DeviceType.tv,
@@ -90,13 +110,20 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
       _epgStartView = startView;
       _epgPreviewPlayback = epgPreviewPlayback;
       _epgPreviewDelay = epgPreviewDelay;
+      _guideSyncIndicator = guideSyncIndicator;
       _channelColumnLayout = channelColumnLayout;
+      _mediaBrowseLayout = mediaBrowseLayout;
+      _posterSize = posterSize;
       _rememberMediaSort = rememberMediaSort;
       _defaultStartPage = defaultStartPage;
       _homeScreenStyle = homeScreenStyle;
+      _mobileHomeSpotlight = mobileHomeSpotlight;
       _navigationSoundEnabled = navigationSoundEnabled;
       _optimizeFor = optimizeFor;
       _fontSize = fontSize;
+      _androidHomeWatchNext = androidHomeWatchNext;
+      _androidHomeOnNow = androidHomeOnNow;
+      _androidHomeSports = androidHomeSports;
     });
   }
 
@@ -137,7 +164,7 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
               ),
             ),
             // The rich Home's spotlight follows D-pad/mouse focus, which touch
-            // layouts don't have - they always render the simplified Home.
+            // layouts don't have; they get the swipeable carousel instead.
             if (_showNavigationSoundToggle)
               SettingsRow(
                 title: l.settingsHomeScreenStyle,
@@ -164,6 +191,17 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
                     onSelected: widget.service.setHomeScreenStyle,
                   ),
                 ),
+              )
+            else
+              SettingsSwitchRow(
+                title: l.settingsMobileHomeSpotlight,
+                locked: widget.service.isEnforced(
+                  ViewSettingsService.mobileHomeSpotlightKey,
+                ),
+                subtitle: l.settingsMobileHomeSpotlightSubtitle,
+                icon: Icons.view_carousel_outlined,
+                value: _mobileHomeSpotlight,
+                onChanged: widget.service.setMobileHomeSpotlight,
               ),
             SettingsRow(
               title: l.settingsNavLayout,
@@ -180,6 +218,54 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
                     service: widget.service,
                     usesRemote: _showNavigationSoundToggle,
                   ),
+                ),
+              ),
+            ),
+            // Touch layouts already stack the filter above the grid.
+            if (_showNavigationSoundToggle)
+              SettingsRow(
+                title: l.settingsMediaBrowseLayout,
+                subtitle: _mediaBrowseLayoutLabel(l, _mediaBrowseLayout),
+                icon: Icons.movie_outlined,
+                trailing: const SettingsChevron(),
+                onTap: () => unawaited(
+                  pushSettingsPicker<MediaBrowseLayout>(
+                    context,
+                    title: (context) =>
+                        AppLocalizations.of(context).settingsMediaBrowseLayout,
+                    onBack: widget.onHandleTopLevelBack,
+                    selected: _mediaBrowseLayout,
+                    options: [
+                      for (final layout in MediaBrowseLayout.values)
+                        SettingsPickerOption(
+                          value: layout,
+                          label: _mediaBrowseLayoutLabel(l, layout),
+                        ),
+                    ],
+                    onSelected: widget.service.setMediaBrowseLayout,
+                  ),
+                ),
+              ),
+            SettingsRow(
+              title: l.settingsPosterSize,
+              subtitle: _posterSizeLabel(l, _posterSize),
+              icon: Icons.grid_view_outlined,
+              trailing: const SettingsChevron(),
+              onTap: () => unawaited(
+                pushSettingsPicker<PosterSize>(
+                  context,
+                  title: (context) =>
+                      AppLocalizations.of(context).settingsPosterSize,
+                  onBack: widget.onHandleTopLevelBack,
+                  selected: _posterSize,
+                  options: [
+                    for (final size in PosterSize.values)
+                      SettingsPickerOption(
+                        value: size,
+                        label: _posterSizeLabel(l, size),
+                      ),
+                  ],
+                  onSelected: widget.service.setPosterSize,
                 ),
               ),
             ),
@@ -276,6 +362,32 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
                     ),
                   ],
                   onSelected: widget.service.setEpgStartView,
+                ),
+              ),
+            ),
+            SettingsRow(
+              title: l.settingsGuideSyncIndicator,
+              locked: widget.service.isEnforced(
+                ViewSettingsService.guideSyncIndicatorKey,
+              ),
+              subtitle: _guideSyncIndicatorLabel(l, _guideSyncIndicator),
+              icon: Icons.sync,
+              trailing: const SettingsChevron(),
+              onTap: () => unawaited(
+                pushSettingsPicker<GuideSyncIndicator>(
+                  context,
+                  title: (context) =>
+                      AppLocalizations.of(context).settingsGuideSyncIndicator,
+                  onBack: widget.onHandleTopLevelBack,
+                  selected: _guideSyncIndicator,
+                  options: [
+                    for (final mode in GuideSyncIndicator.values)
+                      SettingsPickerOption(
+                        value: mode,
+                        label: _guideSyncIndicatorLabel(l, mode),
+                      ),
+                  ],
+                  onSelected: widget.service.setGuideSyncIndicator,
                 ),
               ),
             ),
@@ -424,8 +536,68 @@ class _ViewSettingsSectionState extends State<ViewSettingsSection> {
                 ),
               ),
             ),
+            SettingsRow(
+              title: l.settingsColorTheme,
+              locked: widget.service.isEnforced(
+                ViewSettingsService.colorPaletteKey,
+              ),
+              subtitle: colorPaletteLabel(
+                l,
+                widget.service.colorPaletteSync,
+              ),
+              icon: Icons.palette_outlined,
+              trailing: const SettingsChevron(),
+              onTap: () => unawaited(
+                pushSettingsSubpageFullHeight<void>(
+                  context,
+                  title: (context) =>
+                      AppLocalizations.of(context).settingsColorTheme,
+                  onBack: widget.onHandleTopLevelBack,
+                  padBody: false,
+                  builder: (_) => ColorThemePage(service: widget.service),
+                ),
+              ),
+            ),
           ],
         ),
+
+        if (_showAndroidHomeScreen) ...[
+          SettingsSectionHeader(l.settingsSectionAndroidHomeScreen),
+          SettingsGroup(
+            children: [
+              SettingsSwitchRow(
+                title: l.settingsAndroidHomeWatchNext,
+                locked: widget.service.isEnforced(
+                  ViewSettingsService.androidHomeWatchNextKey,
+                ),
+                subtitle: l.settingsAndroidHomeWatchNextHint,
+                icon: Icons.play_circle_outline,
+                value: _androidHomeWatchNext,
+                onChanged: widget.service.setAndroidHomeWatchNext,
+              ),
+              SettingsSwitchRow(
+                title: l.settingsAndroidHomeOnNow,
+                locked: widget.service.isEnforced(
+                  ViewSettingsService.androidHomeOnNowKey,
+                ),
+                subtitle: l.settingsAndroidHomeOnNowHint,
+                icon: Icons.live_tv_outlined,
+                value: _androidHomeOnNow,
+                onChanged: widget.service.setAndroidHomeOnNow,
+              ),
+              SettingsSwitchRow(
+                title: l.settingsAndroidHomeSports,
+                locked: widget.service.isEnforced(
+                  ViewSettingsService.androidHomeSportsKey,
+                ),
+                subtitle: l.settingsAndroidHomeSportsHint,
+                icon: Icons.stadium_outlined,
+                value: _androidHomeSports,
+                onChanged: widget.service.setAndroidHomeSports,
+              ),
+            ],
+          ),
+        ],
 
         SettingsSectionHeader(l.settingsSectionFilters),
         SettingsGroup(
@@ -472,6 +644,18 @@ String _liveTvLayoutLabel(AppLocalizations l, LiveTvLayout layout) =>
       LiveTvLayout.timeline => l.settingsLiveTvLayoutTimeline,
     };
 
+String _posterSizeLabel(AppLocalizations l, PosterSize size) => switch (size) {
+  PosterSize.large => l.settingsPosterSizeLarge,
+  PosterSize.normal => l.settingsPosterSizeNormal,
+  PosterSize.compact => l.settingsPosterSizeCompact,
+};
+
+String _mediaBrowseLayoutLabel(AppLocalizations l, MediaBrowseLayout layout) =>
+    switch (layout) {
+      MediaBrowseLayout.list => l.settingsMediaBrowseLayoutList,
+      MediaBrowseLayout.rows => l.settingsMediaBrowseLayoutRows,
+    };
+
 String _channelColumnLabel(AppLocalizations l, ChannelColumnLayout layout) =>
     switch (layout) {
       ChannelColumnLayout.logoAndTitle =>
@@ -494,6 +678,15 @@ String _epgPreviewPlaybackLabel(
   EpgPreviewPlayback.pauseToPlay => l.settingsEpgPreviewPlaybackPauseToPlay,
   EpgPreviewPlayback.clickToPreview =>
     l.settingsEpgPreviewPlaybackClickToPreview,
+};
+
+String _guideSyncIndicatorLabel(
+  AppLocalizations l,
+  GuideSyncIndicator mode,
+) => switch (mode) {
+  GuideSyncIndicator.full => l.settingsGuideSyncIndicatorFull,
+  GuideSyncIndicator.compact => l.settingsGuideSyncIndicatorCompact,
+  GuideSyncIndicator.off => l.settingsGuideSyncIndicatorOff,
 };
 
 String _optimizeForLabel(AppLocalizations l, OptimizeFor optimizeFor) =>

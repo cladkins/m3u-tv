@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/services/domain_models.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/dpad_ink_well.dart';
 import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:m3u_tv/shared/media_browsing_widgets.dart';
@@ -10,15 +11,34 @@ import 'package:material_ui/material_ui.dart';
 /// Channel card used by the Live TV "Grid" view and the Home Live TV row:
 /// logo, current-program progress bar, channel name, current program title
 /// and its start/end time. Sized by its parent.
+/// What a [ChannelGridTile] shows under the channel name in place of its
+/// guide data: a matched show's airing in search results.
+class ChannelTileProgramme {
+  const ChannelTileProgramme({
+    required this.title,
+    required this.timeLabel,
+    this.progress,
+  });
+
+  final String title;
+  final String timeLabel;
+
+  /// How far through the airing it is (0-1), for one on now. Null hides the
+  /// progress bar, as for an upcoming airing.
+  final double? progress;
+}
+
 class ChannelGridTile extends StatelessWidget {
   const ChannelGridTile({
     required this.channel,
     this.epg,
+    this.programme,
+    this.showNumber = false,
     required this.isFavorite,
     required this.isRecording,
     required this.autofocus,
     required this.onTap,
-    required this.onLongPress,
+    this.onLongPress,
     super.key,
   });
 
@@ -28,11 +48,17 @@ class ChannelGridTile extends StatelessWidget {
 
   final Channel channel;
   final EpgCurrentNext? epg;
+
+  /// Shown in place of [epg]'s current programme when set.
+  final ChannelTileProgramme? programme;
+
+  /// Puts the channel number before the name, for a search by number.
+  final bool showNumber;
   final bool isFavorite;
   final bool isRecording;
   final bool autofocus;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +66,15 @@ class ChannelGridTile extends StatelessWidget {
     final scale = FontSizeScope.scaleOf(context);
     final languageTag = Localizations.localeOf(context).toLanguageTag();
     final timeFormat = DateFormat.jm(languageTag);
+    final current = epg?.current;
+    final programmeTitle = programme?.title ?? current?.displayTitle;
+    final timeLabel =
+        programme?.timeLabel ??
+        (current == null
+            ? null
+            : '${timeFormat.format(current.start.toLocal())} - '
+                  '${timeFormat.format(current.end.toLocal())}');
+    final progress = programme != null ? programme!.progress : epg?.progress;
     return DpadInkWell(
       autofocus: autofocus,
       onTap: onTap,
@@ -75,9 +110,9 @@ class ChannelGridTile extends StatelessWidget {
                           color: colorScheme.primary,
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(
+                        child: AppIcon(
                           Icons.star,
-                          color: Colors.white,
+                          color: colorScheme.onPrimary,
                           size: 14 * scale,
                         ),
                       ),
@@ -86,9 +121,9 @@ class ChannelGridTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            if (epg != null)
+            if (progress != null)
               LinearProgressIndicator(
-                value: epg!.progress,
+                value: progress,
                 minHeight: 3,
                 backgroundColor: colorScheme.surfaceContainerHighest,
                 valueColor: AlwaysStoppedAnimation(colorScheme.primary),
@@ -104,7 +139,9 @@ class ChannelGridTile extends StatelessWidget {
                 ],
                 Expanded(
                   child: Text(
-                    channel.name,
+                    showNumber && channel.channelNumber != null
+                        ? '${channel.channelNumber}  ${channel.name}'
+                        : channel.name,
                     style: Theme.of(context).textTheme.labelMedium,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -112,9 +149,9 @@ class ChannelGridTile extends StatelessWidget {
                 ),
               ],
             ),
-            if (epg != null) ...[
+            if (programmeTitle != null) ...[
               Text(
-                epg!.current.displayTitle,
+                programmeTitle,
                 style:
                     Theme.of(
                       context,
@@ -125,8 +162,7 @@ class ChannelGridTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                '${timeFormat.format(epg!.current.start.toLocal())} - '
-                '${timeFormat.format(epg!.current.end.toLocal())}',
+                timeLabel ?? '',
                 style:
                     Theme.of(
                       context,

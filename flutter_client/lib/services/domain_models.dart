@@ -2,7 +2,7 @@
 
 import 'package:m3u_tv/shared/formatters.dart';
 
-enum ContentType { live, vod, episode, aiostreams }
+enum ContentType { live, vod, episode, aiostreams, dvrRecording }
 
 final RegExp _schemePattern = RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*://');
 
@@ -202,6 +202,10 @@ class VodInfo {
     this.edlUrl,
     this.related,
     this.trailerUrl,
+    this.recordedAt,
+    this.recordedChannelName,
+    this.isDvrRecording = false,
+    this.dvrUuid,
   });
 
   final int id;
@@ -240,6 +244,19 @@ class VodInfo {
   /// YouTube trailer watch URL (`youtube_trailer`), opened externally - see
   /// `openTrailer`.
   final String? trailerUrl;
+
+  /// When and from which channel a DVR recording in the library was made
+  /// (`dvr_recorded_at` / `dvr_channel_name`). Null for ordinary movies.
+  final DateTime? recordedAt;
+  final String? recordedChannelName;
+
+  /// Added to the library from a DVR recording (`dvr_recording`), sent for
+  /// every viewer even when [recordedAt] is withheld.
+  final bool isDvrRecording;
+
+  /// The DVR recording behind this movie (`dvr_uuid`), present only for the
+  /// viewer who may manage it (e.g. delete it).
+  final String? dvrUuid;
 
   factory VodInfo.fromXtream(Map<String, Object?> json) {
     final info = _asMap(json['info']);
@@ -293,6 +310,11 @@ class VodInfo {
       edlUrl: _asNullableString(pick(['edl_url'])),
       related: _parseRelatedList(pick(['related'])),
       trailerUrl: _youtubeTrailerUrl(pick(['youtube_trailer'])),
+      recordedAt: _asDateTimeOrNull(pick(['dvr_recorded_at'])),
+      recordedChannelName: _asNullableString(pick(['dvr_channel_name'])),
+      isDvrRecording:
+          _asBool(pick(['dvr_recording'])) || pick(['dvr_recorded_at']) != null,
+      dvrUuid: _asNullableString(pick(['dvr_uuid'])),
     );
   }
 }
@@ -692,6 +714,8 @@ class Episode {
     this.releaseDate,
     this.streamUrl,
     this.edlUrl,
+    this.isDvrRecording = false,
+    this.dvrUuid,
   });
 
   final String id;
@@ -706,6 +730,13 @@ class Episode {
   final String? releaseDate;
   final String? streamUrl;
   final String? edlUrl;
+
+  /// Added to the library from a DVR recording (`dvr_recording`).
+  final bool isDvrRecording;
+
+  /// The DVR recording behind this episode (`dvr_uuid`), present only for the
+  /// viewer who may manage it (e.g. delete it).
+  final String? dvrUuid;
 
   factory Episode.fromXtream(Map<String, Object?> json, {String? streamUrl}) {
     final info =
@@ -738,6 +769,8 @@ class Episode {
       ),
       streamUrl: streamUrl,
       edlUrl: _asNullableString(pick(['edl_url'])),
+      isDvrRecording: _asBool(json['dvr_recording']),
+      dvrUuid: _asNullableString(json['dvr_uuid']),
     );
   }
 }
@@ -747,11 +780,16 @@ class SeriesInfo {
     required this.series,
     required this.seasons,
     required this.episodesBySeason,
+    this.isDvrRecording = false,
   });
 
   final Series series;
   final List<Season> seasons;
   final Map<int, List<Episode>> episodesBySeason;
+
+  /// A series the DVR created from recordings (`dvr_recording`). Kept here
+  /// rather than on [Series], which the catalog stores.
+  final bool isDvrRecording;
 }
 
 enum DvrRecordingStatus {
@@ -849,10 +887,13 @@ class DvrRecording {
     required this.uuid,
     required this.title,
     required this.status,
+    this.id,
+    this.elapsedSeconds,
     this.subtitle,
     this.channelId,
     this.channelName,
     this.channelIconUrl,
+    this.posterUrl,
     this.scheduledStart,
     this.scheduledEnd,
     this.actualStart,
@@ -869,12 +910,24 @@ class DvrRecording {
   });
 
   final String uuid;
+
+  /// The editor's numeric id, which watch progress is keyed by. Null on
+  /// editors that don't send it, where a recording can't be resumed.
+  final int? id;
+
+  /// Seconds recorded when the editor answered, while the recording still
+  /// serves its live playlist. Null otherwise.
+  final int? elapsedSeconds;
   final String title;
   final String? subtitle;
   final DvrRecordingStatus status;
   final int? channelId;
   final String? channelName;
   final String? channelIconUrl;
+
+  /// The library item's poster (the movie poster, or the series cover for
+  /// an episode). Null until the recording is added to the library.
+  final String? posterUrl;
   final DateTime? scheduledStart;
   final DateTime? scheduledEnd;
   final DateTime? actualStart;
@@ -892,8 +945,14 @@ class DvrRecording {
   bool get isInProgress => status == DvrRecordingStatus.recording;
   bool get isCompleted => status == DvrRecordingStatus.completed;
 
+  /// Whether the HLS playlist written while recording is what plays: during
+  /// the recording, and while it is being finalized into a file.
+  bool get playsLivePlaylist =>
+      liveUrl != null &&
+      (isInProgress || status == DvrRecordingStatus.postProcessing);
+
   String? get playbackUrl {
-    if (isInProgress && liveUrl != null) return liveUrl;
+    if (playsLivePlaylist) return liveUrl;
     if (isCompleted && streamUrl != null) return streamUrl;
     return streamUrl ?? liveUrl;
   }
@@ -912,6 +971,8 @@ class DvrRecording {
     final title = _asNullableString(pick(['title', 'name'])) ?? 'Recording';
     return DvrRecording(
       uuid: _asNullableString(pick(['uuid', 'id'])) ?? '',
+      id: _asIntOrNull(json['id']),
+      elapsedSeconds: _asIntOrNull(json['elapsed_seconds']),
       title: title,
       subtitle: _asNullableString(
         pick(['subtitle', 'episode_title', 'description']),
@@ -924,6 +985,7 @@ class DvrRecording {
       channelIconUrl: _asNullableString(
         pick(['channel_icon', 'channel_logo', 'stream_icon']),
       ),
+      posterUrl: _asNullableString(pick(['poster', 'cover'])),
       scheduledStart: _asDateTimeOrNull(
         pick(['scheduled_start', 'start_time', 'starts_at']),
       ),
@@ -1609,6 +1671,7 @@ extension ContentTypeWire on ContentType {
     ContentType.vod => 'vod',
     ContentType.episode => 'episode',
     ContentType.aiostreams => 'aiostreams',
+    ContentType.dvrRecording => 'dvr_recording',
   };
 }
 
@@ -1616,6 +1679,7 @@ ContentType contentTypeFromWire(String value) => switch (value) {
   'live' => ContentType.live,
   'episode' => ContentType.episode,
   'aiostreams' => ContentType.aiostreams,
+  'dvr_recording' => ContentType.dvrRecording,
   _ => ContentType.vod,
 };
 
@@ -1937,6 +2001,33 @@ class EpgShow {
   /// detail screen delete the rule without asking the user to pick which
   /// row. Null when [hasSeriesRule] is false.
   final int? seriesRuleId;
+
+  /// This show without the airings on [channelIds], or null when none of
+  /// its channels are left.
+  EpgShow? withoutChannels(Set<int> channelIds) {
+    if (!channels.any((c) => channelIds.contains(c.channelId))) return this;
+    final kept = [
+      for (final c in channels)
+        if (!channelIds.contains(c.channelId)) c,
+    ];
+    if (kept.isEmpty) return null;
+    List<EpgShowEpisode> keep(List<EpgShowEpisode> episodes) => [
+      for (final e in episodes)
+        if (!channelIds.contains(e.channelId)) e,
+    ];
+    return EpgShow(
+      normalizedTitle: normalizedTitle,
+      displayTitle: displayTitle,
+      channelCount: kept.length,
+      channels: kept,
+      episodeCount: episodeCount,
+      nextAiringAt: nextAiringAt,
+      recentEpisodes: keep(recentEpisodes),
+      airingNow: keep(airingNow),
+      hasSeriesRule: hasSeriesRule,
+      seriesRuleId: seriesRuleId,
+    );
+  }
 
   factory EpgShow.fromXtream(Map<String, Object?> json) {
     int asInt(Object? v, {int fallback = 0}) {

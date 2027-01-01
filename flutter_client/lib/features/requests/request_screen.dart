@@ -7,11 +7,11 @@ import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/xtream_service.dart';
 import 'package:m3u_tv/shared/app_button.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/app_top_bar.dart';
 import 'package:m3u_tv/shared/dpad_tab_bar.dart';
 import 'package:m3u_tv/shared/formatters.dart';
-import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:m3u_tv/shared/media_browsing_widgets.dart';
 import 'package:m3u_tv/shared/media_category_nav.dart';
 import 'package:material_ui/material_ui.dart';
@@ -306,10 +306,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen>
       builder: (context, constraints) {
         final availableWidth =
             constraints.maxWidth - MediaBrowsingMetrics.contentPadding * 2;
-        final columnCount = _posterColumnCount(
-          availableWidth,
-          FontSizeScope.scaleOf(context),
-        );
+        final gridDelegate = posterGridDelegate(context, availableWidth);
         return FocusScope(
           node: _gridFocusNode,
           child: DpadRegion(
@@ -331,12 +328,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen>
             },
             child: ScrollbarGridView(
               padding: const EdgeInsets.all(MediaBrowsingMetrics.pagePadding),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columnCount,
-                childAspectRatio: 0.6,
-                mainAxisSpacing: MediaBrowsingMetrics.itemGap,
-                crossAxisSpacing: MediaBrowsingMetrics.itemGap,
-              ),
+              gridDelegate: gridDelegate,
               itemCount: _results.length,
               itemBuilder: (context, index) {
                 final result = _results[index];
@@ -369,23 +361,6 @@ class _RequestScreenState extends ConsumerState<RequestScreen>
         );
       },
     );
-  }
-
-  static const double _minPosterCardWidth = 120;
-  static const double _maxPosterCardWidth = 220;
-
-  int _posterColumnCount(double availableWidth, double scale) {
-    final maxCardWidth = _maxPosterCardWidth * scale;
-    final minCardWidth = _minPosterCardWidth * scale;
-    final minimumColumns =
-        ((availableWidth + MediaBrowsingMetrics.itemGap) /
-                (maxCardWidth + MediaBrowsingMetrics.itemGap))
-            .ceil();
-    final maximumColumns =
-        ((availableWidth + MediaBrowsingMetrics.itemGap) /
-                (minCardWidth + MediaBrowsingMetrics.itemGap))
-            .floor();
-    return minimumColumns.clamp(1, maximumColumns.clamp(1, 100));
   }
 
   Widget _buildMyRequestsTab(
@@ -488,7 +463,7 @@ class _MyRequestCard extends StatelessWidget {
               color: color.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(_statusIcon(), color: color),
+            child: AppIcon(_statusIcon(), color: color),
           ),
           const SizedBox(width: MediaBrowsingMetrics.contentPadding),
           Expanded(

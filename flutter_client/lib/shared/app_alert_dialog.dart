@@ -26,22 +26,44 @@ class AppAlertDialog extends StatelessWidget {
     required this.title,
     required this.actions,
     this.message,
+    this.content,
     this.memoryKey,
+    this.scrollable = false,
   });
 
   final String title;
   final String? message;
+
+  /// Shown below [message], e.g. a progress bar.
+  final Widget? content;
   final List<AppDialogAction> actions;
 
   /// The button row's [DpadRegion.memoryKey].
   final String? memoryKey;
 
+  /// For [content] that can be taller than the screen.
+  final bool scrollable;
+
   @override
   Widget build(BuildContext context) {
     final message = this.message;
+    final content = this.content;
     return AlertDialog(
+      scrollable: scrollable,
       title: Text(title),
-      content: message == null ? null : Text(message),
+      content: content == null
+          ? (message == null ? null : Text(message))
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (message != null) ...[
+                  Text(message),
+                  const SizedBox(height: 16),
+                ],
+                content,
+              ],
+            ),
       actions: [
         DpadRegion(
           memoryKey: memoryKey,

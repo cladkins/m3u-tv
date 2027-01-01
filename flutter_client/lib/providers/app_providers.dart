@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:m3u_tv/app/floating_player_host.dart';
 import 'package:m3u_tv/features/epg/epg_recording_index.dart';
 import 'package:m3u_tv/features/multiview/multiview_controller.dart';
 import 'package:m3u_tv/playback/editor_stream_session_gateway.dart';
@@ -12,6 +13,7 @@ import 'package:m3u_tv/services/catalog_db/catalog_repository.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/epg_service.dart';
 import 'package:m3u_tv/services/favorites_service.dart';
+import 'package:m3u_tv/services/saved_multiviews_service.dart';
 import 'package:m3u_tv/services/sports_models.dart';
 import 'package:m3u_tv/services/sports_service.dart';
 import 'package:m3u_tv/services/sports_settings.dart';
@@ -147,6 +149,13 @@ final recordingChannelIdsProvider = Provider<Set<int>>((ref) {
   return ref.watch(appStateControllerProvider).appState.recordingChannelIds;
 });
 
+/// Changes when a DVR recording lands in, or is deleted from, the movie or
+/// series catalog. Rows that read a catalog page once include it in their
+/// fetch key so they read again.
+final dvrContentRevisionProvider = Provider<int>((ref) {
+  return ref.watch(appStateControllerProvider).appState.dvrContentRevision;
+});
+
 final sourceLabelProvider = Provider<String>((ref) {
   return ref.watch(appStateControllerProvider).appState.sourceLabel;
 });
@@ -268,6 +277,15 @@ final applyProxyPlaybackProvider =
 /// `PlaybackOrchestrator.detachStreamSession`) so the preview rejoins it warm.
 final epgPreviewHandoffProvider = StateProvider<Channel?>((ref) => null);
 
+/// A section screen (Live TV, Movies, Series) asked to open on one category:
+/// Home's View all on a server category row. The section screen applies it
+/// when it is for its route, then clears it.
+typedef CategoryOpenRequest = ({String route, String categoryId});
+
+final categoryOpenRequestProvider = StateProvider<CategoryOpenRequest?>(
+  (ref) => null,
+);
+
 // ---------------------------------------------------------------------------
 // Multiview: standalone session state, not backed by AppStateController (it
 // tracks an in-memory grid selection, not fetched domain data).
@@ -280,6 +298,18 @@ final epgPreviewHandoffProvider = StateProvider<Channel?>((ref) => null);
 // preview player when it does.
 final playerOverlayActiveProvider = StateProvider<bool>((ref) => false);
 
+/// Whether the open player is floating over the app (minimized) rather
+/// than full screen. [playerOverlayActiveProvider] stays true meanwhile.
+final playerMinimizedProvider = StateProvider<bool>((ref) => false);
+
+/// Where AppShell draws its player while it floats (see
+/// FloatingPlayerHost), above the pages pushed over the shell.
+final floatingPlayerSlotProvider = Provider<FloatingPlayerSlot>((ref) {
+  final slot = FloatingPlayerSlot();
+  ref.onDispose(slot.dispose);
+  return slot;
+});
+
 final multiviewControllerProvider = ChangeNotifierProvider<MultiviewController>(
   (ref) => MultiviewController(),
 );
@@ -287,3 +317,35 @@ final multiviewControllerProvider = ChangeNotifierProvider<MultiviewController>(
 final multiviewChannelsProvider = Provider<List<Channel>>((ref) {
   return ref.watch(multiviewControllerProvider).channels;
 });
+
+/// The Multiview grid on screen, if any, so a link can close it before it
+/// opens something else: its players must not run beneath another one.
+class OpenMultiview {
+  Future<void> Function()? close;
+}
+
+final openMultiviewProvider = Provider<OpenMultiview>((ref) => OpenMultiview());
+
+/// Channels Live TV should open in the Multiview grid (a deep link). It
+/// clears this when it takes them.
+typedef MultiviewOpenRequest = ({String? title, List<Channel> channels});
+
+final multiviewOpenRequestProvider = StateProvider<MultiviewOpenRequest?>(
+  (ref) => null,
+);
+
+final savedMultiviewsServiceProvider = Provider<SavedMultiviewsService>((ref) {
+  return ref.read(appStateControllerProvider).appState.savedMultiviews;
+});
+
+/// The shown playlist's saved multiviews.
+final savedMultiviewsProvider = FutureProvider<List<SavedMultiview>>(
+  (ref) {
+    ref.watch(shownPlaylistKeyProvider);
+    final service = ref.watch(savedMultiviewsServiceProvider)
+      ..addListener(ref.invalidateSelf);
+    ref.onDispose(() => service.removeListener(ref.invalidateSelf));
+    return service.all();
+  },
+  retry: (_, _) => null,
+);

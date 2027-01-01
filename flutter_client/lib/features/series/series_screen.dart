@@ -4,6 +4,7 @@ import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
+import 'package:m3u_tv/navigation/route_names.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_codec.dart'
     show kCatalogKindSeries;
@@ -15,10 +16,11 @@ import 'package:m3u_tv/shared/app_button.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/catalog_window.dart';
 import 'package:m3u_tv/shared/catalog_window_grid.dart';
+import 'package:m3u_tv/shared/category_open_request.dart';
 import 'package:m3u_tv/shared/formatters.dart';
-import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:m3u_tv/shared/media_browsing_widgets.dart';
 import 'package:m3u_tv/shared/media_category_nav.dart';
+import 'package:m3u_tv/shared/media_rows_layout.dart';
 import 'package:m3u_tv/shared/media_sort.dart';
 import 'package:m3u_tv/shared/media_sort_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +45,7 @@ class SeriesScreen extends ConsumerStatefulWidget {
     this.favoritesService,
     this.onSidebarActivate,
     this.onEntryFocusScopeReady,
+    this.onBackHandlerReady,
   });
 
   final void Function(Series) onSeriesSelect;
@@ -58,13 +61,16 @@ class SeriesScreen extends ConsumerStatefulWidget {
   /// sidebar deactivates.
   final ValueChanged<FocusScopeNode>? onEntryFocusScopeReady;
 
+  /// TV/desktop only: called once with a handler AppShell offers Back to
+  /// before its own handling. In the rows layout it leaves a category.
+  final ValueChanged<bool Function()>? onBackHandlerReady;
+
   @override
   ConsumerState<SeriesScreen> createState() => _SeriesScreenState();
 }
 
-class _SeriesScreenState extends ConsumerState<SeriesScreen> {
-  static const double _minPosterCardWidth = 120;
-  static const double _maxPosterCardWidth = 220;
+class _SeriesScreenState extends ConsumerState<SeriesScreen>
+    with CategoryOpenRequestListener, MediaRowsLayout {
   static const _kFavoritesCategoryId = '__FAVORITES__';
 
   static const _searchDebounce = Duration(milliseconds: 200);
@@ -99,6 +105,11 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
   @override
   void initState() {
     super.initState();
+    initRowsLayout(
+      useSidebarLayout: widget.useSidebarLayout,
+      onEntryFocusScopeReady: widget.onEntryFocusScopeReady,
+      onBackHandlerReady: widget.onBackHandlerReady,
+    );
     _sortOption = _initialSortOption();
     _favoritesFirst = _initialFavoritesFirst();
     // Like Live TV and Home: pick up changes made elsewhere (a detail page,
@@ -106,6 +117,39 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
     widget.favoritesService?.addListener(_onFavoritesChanged);
     unawaited(_loadFavorites());
     _reconfigureWindow();
+    listenForCategoryRequests();
+  }
+
+  @override
+  String? get selectedCategoryId => _selectedCategory;
+
+  @override
+  FocusScopeNode get gridFocusNode => _gridFocusNode;
+
+  @override
+  void selectCategory(String? id) {
+    setState(() => _selectedCategory = id);
+    if (id != _kFavoritesCategoryId) _reconfigureWindow();
+  }
+
+  @override
+  String get categoryRoute => RouteNames.series;
+
+  /// Home's View all on a category row: that category, with no search
+  /// narrowing it further.
+  @override
+  void openRequestedCategory(String categoryId) {
+    if (isCategorySelectionGone(
+      categoryId,
+      ref.read(seriesCategoriesProvider),
+      favoritesId: _kFavoritesCategoryId,
+    )) {
+      return;
+    }
+    _debounce?.cancel();
+    _query = '';
+    _appliedQuery = '';
+    selectCategory(categoryId);
   }
 
   /// The sort to open with: the persisted Series sort when the user has
@@ -129,6 +173,7 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
   @override
   void dispose() {
     widget.favoritesService?.removeListener(_onFavoritesChanged);
+    disposeRowsLayout();
     _debounce?.cancel();
     _gridFocusNode.dispose();
     _window.dispose();
@@ -197,11 +242,6 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
     } else {
       unawaited(_window.refresh());
     }
-  }
-
-  void _onCategorySelected(String id) {
-    setState(() => _selectedCategory = id);
-    if (id != _kFavoritesCategoryId) _reconfigureWindow();
   }
 
   void _onFavoritesChanged() => unawaited(_loadFavorites());
@@ -320,6 +360,24 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
     _ensureCounts(categories);
     final isFavoritesTab = _selectedCategory == _kFavoritesCategoryId;
     final l = AppLocalizations.of(context);
+    if (usesRowsLayout) {
+      return Scaffold(
+        body: buildRowsLayout(
+          tabs: _tabs(categories),
+          query: _query,
+          onQueryChanged: _onQueryChanged,
+          searchHint: l.seriesSearchHint,
+          sortButton: _buildSortButton(context),
+          onSidebarActivate: widget.onSidebarActivate,
+          hasCategories: categories.isNotEmpty,
+          rowsBuilder: (focusNode, onTopEdge) =>
+              _buildCategoryRows(categories, focusNode, onTopEdge),
+          gridBuilder: () => isFavoritesTab
+              ? _buildFavoritesContent()
+              : _buildWindowedContent(_window),
+        ),
+      );
+    }
     final nav = MediaCategoryNav(
       key: _navKey,
       useSidebarLayout: widget.useSidebarLayout,
@@ -328,7 +386,7 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
       searchHint: l.seriesSearchHint,
       tabs: _tabs(categories),
       selectedId: _selectedCategory ?? '',
-      onSelected: _onCategorySelected,
+      onSelected: selectCategory,
       filterButtonLabel: l.mediaCategoryFilterButton,
       filterScreenTitle: l.mediaCategoryFilterScreenTitle,
       categoryCounts: _categoryCounts,
@@ -351,6 +409,35 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
     );
   }
 
+  Widget _buildCategoryRows(
+    List<Category> categories,
+    FocusScopeNode focusNode,
+    VoidCallback onTopEdge,
+  ) {
+    final sort = _sortOption;
+    final favoritesFirst = _favoritesFirst ? _favoriteIds : const <int>{};
+    return MediaCategoryRows<Series>(
+      categories: categories,
+      orderKey: (sort, favoritesFirst),
+      fetch: (categoryId, limit) => _repo.pageActiveItems<Series>(
+        kind: kCatalogKindSeries,
+        categoryId: categoryId,
+        sort: catalogSortFor(sort),
+        favoritesFirst: favoritesFirst,
+        offset: 0,
+        limit: limit,
+      ),
+      itemBuilder: _previewItem,
+      titleIcon: Icons.tv,
+      emptyLabel: AppLocalizations.of(context).homeNoSeries,
+      onViewAll: openCategoryFromRow,
+      focusNode: focusNode,
+      onTopEdge: onTopEdge,
+      onSidebarActivate: widget.onSidebarActivate,
+      autofocus: contentMayAutofocus,
+    );
+  }
+
   Widget _buildFavoritesContent() {
     if (!_favoritesLoadedOnce) {
       return const Center(child: AppLoadingIndicator());
@@ -366,36 +453,41 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
     return _buildGrid(_sortedFavorites(_favoriteItems));
   }
 
+  /// Each category opens at its top in the rows layout, where it is a page
+  /// of its own rather than a filter on the grid beside it.
+  Key? get _gridKey =>
+      usesRowsLayout ? ValueKey('grid/$_selectedCategory') : null;
+
+  DpadEdgeBehavior? get _gridUpEdge =>
+      usesRowsLayout ? DpadEdgeBehavior.stop : null;
+
+  void _onGridEdge(TraversalDirection direction) {
+    if (direction == TraversalDirection.up) focusTopNav();
+    if (direction != TraversalDirection.left) return;
+    if (widget.useSidebarLayout && !usesRowsLayout) {
+      _navKey.currentState?.requestFocus();
+    } else {
+      widget.onSidebarActivate?.call();
+    }
+  }
+
   Widget _buildGrid(List<Series> items) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth =
             constraints.maxWidth - MediaBrowsingMetrics.contentPadding * 2;
-        final columnCount = _posterColumnCount(
-          availableWidth,
-          FontSizeScope.scaleOf(context),
-        );
+        final gridDelegate = posterGridDelegate(context, availableWidth);
 
         return FocusScope(
           node: _gridFocusNode,
           child: DpadRegion(
             memoryKey: 'series/grid',
             horizontalEdge: DpadEdgeBehavior.stop,
-            onEdge: (direction) {
-              if (direction != TraversalDirection.left) return;
-              if (widget.useSidebarLayout) {
-                _navKey.currentState?.requestFocus();
-              } else {
-                widget.onSidebarActivate?.call();
-              }
-            },
+            upEdge: _gridUpEdge,
+            onEdge: _onGridEdge,
             child: ScrollbarGridView(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columnCount,
-                childAspectRatio: 0.6,
-                mainAxisSpacing: MediaBrowsingMetrics.itemGap,
-                crossAxisSpacing: MediaBrowsingMetrics.itemGap,
-              ),
+              key: _gridKey,
+              gridDelegate: gridDelegate,
               itemCount: items.length,
               itemBuilder: (context, index) =>
                   _seriesCard(items[index], autofocus: index == 0),
@@ -410,23 +502,25 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
       MediaPreviewCard(
         posterStyle: true,
         keepAlive: false,
-        autofocus: autofocus,
-        item: MediaPreviewItem(
-          title: item.name,
-          imageUrl: item.coverUrl,
-          subtitle: item.year,
-          ratingLabel: item.rating == null ? null : formatRating(item.rating!),
-          fallbackIcon: Icons.tv,
-          isFavorite: _favoriteIds.contains(item.id),
-          onTap: () => widget.onSeriesSelect(item),
-          onLongTap: widget.favoritesService == null
-              ? null
-              : () async {
-                  await widget.favoritesService!.toggle(item.id);
-                  await _loadFavorites();
-                },
-        ),
+        autofocus: autofocus && contentMayAutofocus,
+        item: _previewItem(item),
       );
+
+  MediaPreviewItem _previewItem(Series item) => MediaPreviewItem(
+    title: item.name,
+    imageUrl: item.coverUrl,
+    subtitle: item.year,
+    ratingLabel: item.rating == null ? null : formatRating(item.rating!),
+    fallbackIcon: Icons.tv,
+    isFavorite: _favoriteIds.contains(item.id),
+    onTap: () => widget.onSeriesSelect(item),
+    onLongTap: widget.favoritesService == null
+        ? null
+        : () async {
+            await widget.favoritesService!.toggle(item.id);
+            await _loadFavorites();
+          },
+  );
 
   /// Windowed grid: same layout/focus wiring as [_buildGrid], but driven by
   /// [window] (paged from SQLite) instead of an in-memory list, and only
@@ -461,32 +555,19 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
           builder: (context, constraints) {
             final availableWidth =
                 constraints.maxWidth - MediaBrowsingMetrics.contentPadding * 2;
-            final columnCount = _posterColumnCount(
-              availableWidth,
-              FontSizeScope.scaleOf(context),
-            );
+            final gridDelegate = posterGridDelegate(context, availableWidth);
             return FocusScope(
               node: _gridFocusNode,
               child: DpadRegion(
                 memoryKey: 'series/grid',
                 horizontalEdge: DpadEdgeBehavior.stop,
-                onEdge: (direction) {
-                  if (direction != TraversalDirection.left) return;
-                  if (widget.useSidebarLayout) {
-                    _navKey.currentState?.requestFocus();
-                  } else {
-                    widget.onSidebarActivate?.call();
-                  }
-                },
+                upEdge: _gridUpEdge,
+                onEdge: _onGridEdge,
                 child: CatalogWindowGrid<Series>(
+                  key: _gridKey,
                   window: window,
-                  crossAxisCount: columnCount,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columnCount,
-                    childAspectRatio: 0.6,
-                    mainAxisSpacing: MediaBrowsingMetrics.itemGap,
-                    crossAxisSpacing: MediaBrowsingMetrics.itemGap,
-                  ),
+                  crossAxisCount: gridDelegate.crossAxisCount,
+                  gridDelegate: gridDelegate,
                   itemBuilder: (context, index, item) =>
                       _seriesCard(item, autofocus: index == 0),
                   placeholderBuilder: (context, index) =>
@@ -498,20 +579,6 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
         );
       },
     );
-  }
-
-  int _posterColumnCount(double availableWidth, double scale) {
-    final maxCardWidth = _maxPosterCardWidth * scale;
-    final minCardWidth = _minPosterCardWidth * scale;
-    final minimumColumns =
-        ((availableWidth + MediaBrowsingMetrics.itemGap) /
-                (maxCardWidth + MediaBrowsingMetrics.itemGap))
-            .ceil();
-    final maximumColumns =
-        ((availableWidth + MediaBrowsingMetrics.itemGap) /
-                (minCardWidth + MediaBrowsingMetrics.itemGap))
-            .floor();
-    return minimumColumns.clamp(1, maximumColumns.clamp(1, 100));
   }
 
   /// Rendered as [MediaCategoryNav.leading] in both layouts - alongside the

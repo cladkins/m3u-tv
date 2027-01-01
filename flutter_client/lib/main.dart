@@ -8,12 +8,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:m3u_tv/app/app_locales.dart';
-import 'package:m3u_tv/app/app_shell.dart' show DeviceType, shouldUseSidebar;
+import 'package:m3u_tv/app/app_shell.dart'
+    show DeviceType, isTouchDeviceType, shouldUseSidebar;
 import 'package:m3u_tv/app/device_type_resolver.dart';
+import 'package:m3u_tv/app/floating_player_host.dart';
 import 'package:m3u_tv/app/launch_splash.dart';
 import 'package:m3u_tv/app/system_ui_policy.dart';
 import 'package:m3u_tv/app/text_input_reporting_binding.dart';
 import 'package:m3u_tv/features/android_auto/android_auto_bridge.dart';
+import 'package:m3u_tv/features/android_home_screen/android_home_screen_bridge.dart';
 import 'package:m3u_tv/features/carplay/car_catalog.dart';
 import 'package:m3u_tv/features/carplay/carplay_controller.dart';
 import 'package:m3u_tv/navigation/go_router_config.dart';
@@ -25,17 +28,20 @@ import 'package:m3u_tv/services/cache_service.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_database.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_repository.dart';
 import 'package:m3u_tv/services/desktop_fullscreen_service.dart';
+import 'package:m3u_tv/services/desktop_window.dart';
 import 'package:m3u_tv/services/device_performance.dart';
 import 'package:m3u_tv/services/persistent_store.dart';
 import 'package:m3u_tv/services/production_storage.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
 import 'package:m3u_tv/services/window_state_service.dart';
+import 'package:m3u_tv/shared/app_palette.dart';
 import 'package:m3u_tv/shared/desktop_back_key.dart';
 import 'package:m3u_tv/shared/gradient_border_effect.dart';
 import 'package:m3u_tv/shared/host_platform.dart';
 import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:m3u_tv/shared/media_image_cache_manager.dart';
 import 'package:m3u_tv/shared/notification_toast.dart';
+import 'package:m3u_tv/shared/touch_input_scope.dart';
 import 'package:m3u_tv/shared/tv_remote_input_governor_scope.dart';
 import 'package:m3u_tv/shared/tvos_scroll_semantics.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,7 +49,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:window_manager/window_manager.dart';
 
-Future<void> main() async {
+/// Passed by `HomeScreenRefreshWorker.kt` when it starts the app only to
+/// refresh the Android TV home screen rows.
+const _homeScreenRefreshArg = '--home-screen-refresh';
+
+Future<void> main([List<String> args = const []]) async {
   // Reports text field focus to Android so the TV keyboard keeps its input
   // session (#309) - see TextInputReportingBinding.
   TextInputReportingBinding.ensureInitialized();
@@ -79,6 +89,9 @@ Future<void> main() async {
   final systemUiPolicy = SystemUiPolicy();
   await systemUiPolicy.applyBrowsing();
   final appState = await _buildAppState();
+  if (args.contains(_homeScreenRefreshArg)) {
+    appState.deferServerRefresh = true;
+  }
   if (HostPlatform.isIOS) {
     // Before the UI: the car can open the app without a phone window.
     final carPlay = CarPlayController(appState);
@@ -90,6 +103,11 @@ Future<void> main() async {
     final androidAuto = AndroidAutoBridge(CarCatalog(appState));
     AndroidAutoBridge.instance = androidAuto;
     androidAuto.start();
+    // Likewise: the home screen refresh starts the app with no activity
+    // (HomeScreenRefreshWorker.kt) and asks this for the rows.
+    final homeScreen = AndroidHomeScreenBridge(CarCatalog(appState));
+    AndroidHomeScreenBridge.instance = homeScreen;
+    homeScreen.start();
   }
   _configureImageCache(await appState.viewSettingsService.optimizeFor());
   DesktopFullscreenService? desktopFullscreen;
@@ -115,7 +133,8 @@ Future<void> main() async {
   // full volume, so a custom desktop volume would similarly be ignored by
   // the very first stream opened in a session. The player reads
   // hdrEnabledSync, matchRefreshRateSync, deinterlaceSync, prebufferLiveSync,
-  // vodPlayerSync and showPlaybackDiagnosticsSync, so without these an
+  // vodPlayerSync, showPlaybackDiagnosticsSync, hideOverlayOnStartSync,
+  // backMinimizesPlayerSync and liveUpDownKeysSync, so without these an
   // Android/Windows user's Auto Frame Rate stayed off (and a tvOS user's
   // opt-out, or anyone's HDR opt-out, was undone) after every cold start
   // until Settings was opened (issue #314).
@@ -123,6 +142,7 @@ Future<void> main() async {
   // reads below and the start page already reflect them.
   await appState.viewSettingsService.loadManagedSettings();
   await appState.viewSettingsService.fontSize();
+  await appState.viewSettingsService.colorPalette();
   await Future.wait([
     appState.viewSettingsService.rememberMediaSort(),
     appState.viewSettingsService.vodSortOption(),
@@ -134,16 +154,25 @@ Future<void> main() async {
     appState.viewSettingsService.hdrEnabled(),
     appState.viewSettingsService.matchRefreshRate(),
     appState.viewSettingsService.deinterlace(),
+    appState.viewSettingsService.hideOverlayOnStart(),
+    appState.viewSettingsService.backMinimizesPlayer(),
+    appState.viewSettingsService.liveUpDownKeys(),
+    appState.viewSettingsService.subtitleStyle(),
     appState.viewSettingsService.prebufferLive(),
     appState.viewSettingsService.backgroundAudio(),
     appState.viewSettingsService.vodPlayer(),
     appState.viewSettingsService.showPlaybackDiagnostics(),
     appState.viewSettingsService.navigationSoundEnabled(),
+    // Read by AppShell when the first guide sync tick arrives.
+    appState.viewSettingsService.guideSyncIndicator(),
     appState.viewSettingsService.volume(),
     // Home picks its layout synchronously on first build; reading the style
     // later swapped Simplified for Rich a frame in (a flash, and a full row
     // remount that lost the initial focus).
     appState.viewSettingsService.homeScreenStyle(),
+    appState.viewSettingsService.mobileHomeSpotlight(),
+    appState.viewSettingsService.mediaBrowseLayout(),
+    appState.viewSettingsService.posterSize(),
     // Same for the nav and Home row order, read synchronously from here on.
     appState.viewSettingsService.navLayout(),
     appState.viewSettingsService.loadHiddenHomeRows(),
@@ -233,7 +262,7 @@ bool get _isDesktop => HostPlatform.isDesktop;
 ///
 /// On macOS this also hides the native titlebar and lets app content extend
 /// under the traffic lights (the "hidden inline titlebar" look). AppShell
-/// paints the app's background color (0xFF09090b) into a DragToMoveArea + top
+/// paints the active palette's background color into a DragToMoveArea + top
 /// inset for macOS desktop so the window stays draggable, the titlebar reads
 /// as a solid bar, and the sidebar logo doesn't sit under the traffic lights.
 ///
@@ -242,23 +271,21 @@ bool get _isDesktop => HostPlatform.isDesktop;
 Future<DesktopFullscreenService> _configureDesktopWindow(
   AppStateController appState,
 ) async {
-  await windowManager.ensureInitialized();
-  final windowOptions = HostPlatform.isMacOS
-      ? const WindowOptions(
-          titleBarStyle: TitleBarStyle.hidden,
-          windowButtonVisibility: true,
-        )
-      : const WindowOptions();
-  final windowState = WindowStateService(appState.viewSettingsService);
-  await windowManager.waitUntilReadyToShow(windowOptions, () async {
+  final window = currentDesktopWindow();
+  if (window != null) {
     if (HostPlatform.isMacOS) {
-      await windowManager.setTitle('');
+      window
+        ..titleBarStyle = TitleBarStyle.hidden
+        ..isWindowControlButtonsVisible = true
+        ..title = '';
     }
-    await windowState.restore();
-    await windowManager.show();
-    await windowManager.focus();
-  });
-  windowManager.addListener(windowState);
+    final windowState = WindowStateService(appState.viewSettingsService);
+    await windowState.restore(window);
+    window
+      ..show()
+      ..focus();
+    windowState.attach(window);
+  }
   final fullscreen = DesktopFullscreenService();
   await fullscreen.install();
   return fullscreen;
@@ -522,11 +549,13 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    const primary = Color(0xFF4f39f6);
-    const secondary = Color(0xFFec003f);
-    const background = Color(0xFF09090b);
-    const card = Color(0xFF18181b);
-    const elevated = Color(0xFF18181b);
+    final palette =
+        widget.appState?.viewSettingsService.colorPaletteSync ?? AppPalette.tv;
+    final primary = palette.primary;
+    final secondary = palette.secondary;
+    final background = palette.background;
+    final card = palette.card;
+    final elevated = palette.elevated;
     final locale = widget.appState?.locale;
 
     return MaterialApp.router(
@@ -560,7 +589,11 @@ class _MyAppState extends State<MyApp> {
           stored: viewSettings?.fontSizeSyncOrNull,
           isTv: deviceType == DeviceType.tv,
         );
-        final routerChild = child ?? const SizedBox.shrink();
+        // The floating player's layer sits above the whole Navigator, so
+        // pages pushed over the shell (VOD/Series details) don't cover it.
+        final routerChild = FloatingPlayerHost(
+          child: child ?? const SizedBox.shrink(),
+        );
         return Dpad(
           theme: const DpadThemeData(
             effects: [
@@ -605,33 +638,40 @@ class _MyAppState extends State<MyApp> {
               optimizeFor: optimizeFor,
               child: FontSizeScope(
                 fontSize: fontSize,
-                child: Builder(
-                  builder: (context) {
-                    final scale = FontSizeScope.scaleOf(context);
-                    // Floating snackbars span the screen by default; on wide
-                    // screens cap them to the push toasts' width.
-                    final theme = Theme.of(context);
-                    final themedChild = MediaQuery.sizeOf(context).width >= 720
-                        ? Theme(
-                            data: theme.copyWith(
-                              snackBarTheme: theme.snackBarTheme.copyWith(
-                                width: 480 * scale,
-                              ),
-                            ),
-                            child: routerChild,
-                          )
-                        : routerChild;
-                    final messengerChild = SnackBarTrackingMessenger(
-                      child: themedChild,
-                    );
-                    if (scale == 1) return messengerChild;
-                    return MediaQuery(
-                      data: MediaQuery.of(
-                        context,
-                      ).copyWith(textScaler: TextScaler.linear(scale)),
-                      child: messengerChild,
-                    );
-                  },
+                child: PosterSizeScope(
+                  posterSize: viewSettings?.posterSizeSync ?? PosterSize.large,
+                  child: TouchInputScope(
+                    isTouch: isTouchDeviceType(deviceType),
+                    child: Builder(
+                      builder: (context) {
+                        final scale = FontSizeScope.scaleOf(context);
+                        // Floating snackbars span the screen by default; on wide
+                        // screens cap them to the push toasts' width.
+                        final theme = Theme.of(context);
+                        final themedChild =
+                            MediaQuery.sizeOf(context).width >= 720
+                            ? Theme(
+                                data: theme.copyWith(
+                                  snackBarTheme: theme.snackBarTheme.copyWith(
+                                    width: 480 * scale,
+                                  ),
+                                ),
+                                child: routerChild,
+                              )
+                            : routerChild;
+                        final messengerChild = SnackBarTrackingMessenger(
+                          child: themedChild,
+                        );
+                        if (scale == 1) return messengerChild;
+                        return MediaQuery(
+                          data: MediaQuery.of(
+                            context,
+                          ).copyWith(textScaler: TextScaler.linear(scale)),
+                          child: messengerChild,
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -647,6 +687,7 @@ class _MyAppState extends State<MyApp> {
         useMaterial3: true,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         scaffoldBackgroundColor: Colors.transparent,
+        extensions: [AppPaletteTheme(palette)],
         colorScheme:
             ColorScheme.fromSeed(
               seedColor: primary,
@@ -655,7 +696,9 @@ class _MyAppState extends State<MyApp> {
               primary: primary,
               error: const Color(0xFFff0033),
               onError: Colors.white,
-              onPrimary: Colors.white,
+              onPrimary: palette.onPrimary,
+              primaryContainer: palette.primaryContainer,
+              onPrimaryContainer: palette.onPrimaryContainer,
               secondary: secondary,
               surface: background,
               surfaceContainerLowest: background,
@@ -678,14 +721,17 @@ class _MyAppState extends State<MyApp> {
         ),
         // Neutral card, text first, matching the push toasts in
         // shared/notification_toast.dart
-        snackBarTheme: const SnackBarThemeData(
+        snackBarTheme: SnackBarThemeData(
           backgroundColor: card,
-          contentTextStyle: TextStyle(color: Color(0xFFEDEDED), fontSize: 15),
-          actionTextColor: Color(0xFFEDEDED),
+          contentTextStyle: const TextStyle(
+            color: Color(0xFFEDEDED),
+            fontSize: 15,
+          ),
+          actionTextColor: const Color(0xFFEDEDED),
           elevation: 6,
           behavior: SnackBarBehavior.floating,
-          insetPadding: EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
+          insetPadding: const EdgeInsets.all(16),
+          shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(12)),
           ),
         ),

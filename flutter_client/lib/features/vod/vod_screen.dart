@@ -4,6 +4,7 @@ import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
+import 'package:m3u_tv/navigation/route_names.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_codec.dart'
     show kCatalogKindVod;
@@ -15,10 +16,11 @@ import 'package:m3u_tv/shared/app_button.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/catalog_window.dart';
 import 'package:m3u_tv/shared/catalog_window_grid.dart';
+import 'package:m3u_tv/shared/category_open_request.dart';
 import 'package:m3u_tv/shared/formatters.dart';
-import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:m3u_tv/shared/media_browsing_widgets.dart';
 import 'package:m3u_tv/shared/media_category_nav.dart';
+import 'package:m3u_tv/shared/media_rows_layout.dart';
 import 'package:m3u_tv/shared/media_sort.dart';
 import 'package:m3u_tv/shared/media_sort_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +44,7 @@ class VodScreen extends ConsumerStatefulWidget {
     this.favoritesService,
     this.onSidebarActivate,
     this.onEntryFocusScopeReady,
+    this.onBackHandlerReady,
   });
 
   final void Function(VodItem) onVodSelect;
@@ -57,13 +60,16 @@ class VodScreen extends ConsumerStatefulWidget {
   /// sidebar deactivates.
   final ValueChanged<FocusScopeNode>? onEntryFocusScopeReady;
 
+  /// TV/desktop only: called once with a handler AppShell offers Back to
+  /// before its own handling. In the rows layout it leaves a category.
+  final ValueChanged<bool Function()>? onBackHandlerReady;
+
   @override
   ConsumerState<VodScreen> createState() => _VodScreenState();
 }
 
-class _VodScreenState extends ConsumerState<VodScreen> {
-  static const double _minPosterCardWidth = 120;
-  static const double _maxPosterCardWidth = 220;
+class _VodScreenState extends ConsumerState<VodScreen>
+    with CategoryOpenRequestListener, MediaRowsLayout {
   static const _kFavoritesCategoryId = '__FAVORITES__';
 
   static const _searchDebounce = Duration(milliseconds: 200);
@@ -98,6 +104,11 @@ class _VodScreenState extends ConsumerState<VodScreen> {
   @override
   void initState() {
     super.initState();
+    initRowsLayout(
+      useSidebarLayout: widget.useSidebarLayout,
+      onEntryFocusScopeReady: widget.onEntryFocusScopeReady,
+      onBackHandlerReady: widget.onBackHandlerReady,
+    );
     _sortOption = _initialSortOption();
     _favoritesFirst = _initialFavoritesFirst();
     // Like Live TV and Home: pick up changes made elsewhere (a detail page,
@@ -105,6 +116,39 @@ class _VodScreenState extends ConsumerState<VodScreen> {
     widget.favoritesService?.addListener(_onFavoritesChanged);
     unawaited(_loadFavorites());
     _reconfigureWindow();
+    listenForCategoryRequests();
+  }
+
+  @override
+  String? get selectedCategoryId => _selectedCategory;
+
+  @override
+  FocusScopeNode get gridFocusNode => _gridFocusNode;
+
+  @override
+  void selectCategory(String? id) {
+    setState(() => _selectedCategory = id);
+    if (id != _kFavoritesCategoryId) _reconfigureWindow();
+  }
+
+  @override
+  String get categoryRoute => RouteNames.vod;
+
+  /// Home's View all on a category row: that category, with no search
+  /// narrowing it further.
+  @override
+  void openRequestedCategory(String categoryId) {
+    if (isCategorySelectionGone(
+      categoryId,
+      ref.read(vodCategoriesProvider),
+      favoritesId: _kFavoritesCategoryId,
+    )) {
+      return;
+    }
+    _debounce?.cancel();
+    _query = '';
+    _appliedQuery = '';
+    selectCategory(categoryId);
   }
 
   /// The sort to open with: the persisted VOD sort when the user has opted
@@ -131,6 +175,7 @@ class _VodScreenState extends ConsumerState<VodScreen> {
   @override
   void dispose() {
     widget.favoritesService?.removeListener(_onFavoritesChanged);
+    disposeRowsLayout();
     _debounce?.cancel();
     _gridFocusNode.dispose();
     _window.dispose();
@@ -199,11 +244,6 @@ class _VodScreenState extends ConsumerState<VodScreen> {
     } else {
       unawaited(_window.refresh());
     }
-  }
-
-  void _onCategorySelected(String id) {
-    setState(() => _selectedCategory = id);
-    if (id != _kFavoritesCategoryId) _reconfigureWindow();
   }
 
   void _onFavoritesChanged() => unawaited(_loadFavorites());
@@ -322,6 +362,24 @@ class _VodScreenState extends ConsumerState<VodScreen> {
     _ensureCounts(categories);
     final isFavoritesTab = _selectedCategory == _kFavoritesCategoryId;
     final l = AppLocalizations.of(context);
+    if (usesRowsLayout) {
+      return Scaffold(
+        body: buildRowsLayout(
+          tabs: _tabs(categories),
+          query: _query,
+          onQueryChanged: _onQueryChanged,
+          searchHint: l.vodSearchHint,
+          sortButton: _buildSortButton(context),
+          onSidebarActivate: widget.onSidebarActivate,
+          hasCategories: categories.isNotEmpty,
+          rowsBuilder: (focusNode, onTopEdge) =>
+              _buildCategoryRows(categories, focusNode, onTopEdge),
+          gridBuilder: () => isFavoritesTab
+              ? _buildFavoritesContent()
+              : _buildWindowedContent(_window),
+        ),
+      );
+    }
     final nav = MediaCategoryNav(
       key: _navKey,
       useSidebarLayout: widget.useSidebarLayout,
@@ -330,7 +388,7 @@ class _VodScreenState extends ConsumerState<VodScreen> {
       searchHint: l.vodSearchHint,
       tabs: _tabs(categories),
       selectedId: _selectedCategory ?? '',
-      onSelected: _onCategorySelected,
+      onSelected: selectCategory,
       filterButtonLabel: l.mediaCategoryFilterButton,
       filterScreenTitle: l.mediaCategoryFilterScreenTitle,
       categoryCounts: _categoryCounts,
@@ -353,6 +411,35 @@ class _VodScreenState extends ConsumerState<VodScreen> {
     );
   }
 
+  Widget _buildCategoryRows(
+    List<Category> categories,
+    FocusScopeNode focusNode,
+    VoidCallback onTopEdge,
+  ) {
+    final sort = _sortOption;
+    final favoritesFirst = _favoritesFirst ? _favoriteIds : const <int>{};
+    return MediaCategoryRows<VodItem>(
+      categories: categories,
+      orderKey: (sort, favoritesFirst),
+      fetch: (categoryId, limit) => _repo.pageActiveItems<VodItem>(
+        kind: kCatalogKindVod,
+        categoryId: categoryId,
+        sort: catalogSortFor(sort),
+        favoritesFirst: favoritesFirst,
+        offset: 0,
+        limit: limit,
+      ),
+      itemBuilder: _previewItem,
+      titleIcon: Icons.movie,
+      emptyLabel: AppLocalizations.of(context).homeNoMovies,
+      onViewAll: openCategoryFromRow,
+      focusNode: focusNode,
+      onTopEdge: onTopEdge,
+      onSidebarActivate: widget.onSidebarActivate,
+      autofocus: contentMayAutofocus,
+    );
+  }
+
   Widget _buildFavoritesContent() {
     if (!_favoritesLoadedOnce) {
       return const Center(child: AppLoadingIndicator());
@@ -368,36 +455,41 @@ class _VodScreenState extends ConsumerState<VodScreen> {
     return _buildGrid(_sortedFavorites(_favoriteItems));
   }
 
+  /// Each category opens at its top in the rows layout, where it is a page
+  /// of its own rather than a filter on the grid beside it.
+  Key? get _gridKey =>
+      usesRowsLayout ? ValueKey('grid/$_selectedCategory') : null;
+
+  DpadEdgeBehavior? get _gridUpEdge =>
+      usesRowsLayout ? DpadEdgeBehavior.stop : null;
+
+  void _onGridEdge(TraversalDirection direction) {
+    if (direction == TraversalDirection.up) focusTopNav();
+    if (direction != TraversalDirection.left) return;
+    if (widget.useSidebarLayout && !usesRowsLayout) {
+      _navKey.currentState?.requestFocus();
+    } else {
+      widget.onSidebarActivate?.call();
+    }
+  }
+
   Widget _buildGrid(List<VodItem> items) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth =
             constraints.maxWidth - MediaBrowsingMetrics.contentPadding * 2;
-        final columnCount = _posterColumnCount(
-          availableWidth,
-          FontSizeScope.scaleOf(context),
-        );
+        final gridDelegate = posterGridDelegate(context, availableWidth);
 
         return FocusScope(
           node: _gridFocusNode,
           child: DpadRegion(
             memoryKey: 'vod/grid',
             horizontalEdge: DpadEdgeBehavior.stop,
-            onEdge: (direction) {
-              if (direction != TraversalDirection.left) return;
-              if (widget.useSidebarLayout) {
-                _navKey.currentState?.requestFocus();
-              } else {
-                widget.onSidebarActivate?.call();
-              }
-            },
+            upEdge: _gridUpEdge,
+            onEdge: _onGridEdge,
             child: ScrollbarGridView(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columnCount,
-                childAspectRatio: 0.6,
-                mainAxisSpacing: MediaBrowsingMetrics.itemGap,
-                crossAxisSpacing: MediaBrowsingMetrics.itemGap,
-              ),
+              key: _gridKey,
+              gridDelegate: gridDelegate,
               itemCount: items.length,
               itemBuilder: (context, index) =>
                   _vodCard(items[index], autofocus: index == 0),
@@ -411,22 +503,24 @@ class _VodScreenState extends ConsumerState<VodScreen> {
   Widget _vodCard(VodItem item, {required bool autofocus}) => MediaPreviewCard(
     posterStyle: true,
     keepAlive: false,
-    autofocus: autofocus,
-    item: MediaPreviewItem(
-      title: item.name,
-      imageUrl: item.logoUrl,
-      subtitle: item.year,
-      ratingLabel: item.rating == null ? null : formatRating(item.rating!),
-      fallbackIcon: Icons.movie,
-      isFavorite: _favoriteIds.contains(item.id),
-      onTap: () => widget.onVodSelect(item),
-      onLongTap: widget.favoritesService == null
-          ? null
-          : () async {
-              await widget.favoritesService!.toggle(item.id);
-              await _loadFavorites();
-            },
-    ),
+    autofocus: autofocus && contentMayAutofocus,
+    item: _previewItem(item),
+  );
+
+  MediaPreviewItem _previewItem(VodItem item) => MediaPreviewItem(
+    title: item.name,
+    imageUrl: item.logoUrl,
+    subtitle: item.year,
+    ratingLabel: item.rating == null ? null : formatRating(item.rating!),
+    fallbackIcon: Icons.movie,
+    isFavorite: _favoriteIds.contains(item.id),
+    onTap: () => widget.onVodSelect(item),
+    onLongTap: widget.favoritesService == null
+        ? null
+        : () async {
+            await widget.favoritesService!.toggle(item.id);
+            await _loadFavorites();
+          },
   );
 
   /// Windowed grid: same layout/focus wiring as [_buildGrid], but driven by
@@ -462,32 +556,19 @@ class _VodScreenState extends ConsumerState<VodScreen> {
           builder: (context, constraints) {
             final availableWidth =
                 constraints.maxWidth - MediaBrowsingMetrics.contentPadding * 2;
-            final columnCount = _posterColumnCount(
-              availableWidth,
-              FontSizeScope.scaleOf(context),
-            );
+            final gridDelegate = posterGridDelegate(context, availableWidth);
             return FocusScope(
               node: _gridFocusNode,
               child: DpadRegion(
                 memoryKey: 'vod/grid',
                 horizontalEdge: DpadEdgeBehavior.stop,
-                onEdge: (direction) {
-                  if (direction != TraversalDirection.left) return;
-                  if (widget.useSidebarLayout) {
-                    _navKey.currentState?.requestFocus();
-                  } else {
-                    widget.onSidebarActivate?.call();
-                  }
-                },
+                upEdge: _gridUpEdge,
+                onEdge: _onGridEdge,
                 child: CatalogWindowGrid<VodItem>(
+                  key: _gridKey,
                   window: window,
-                  crossAxisCount: columnCount,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columnCount,
-                    childAspectRatio: 0.6,
-                    mainAxisSpacing: MediaBrowsingMetrics.itemGap,
-                    crossAxisSpacing: MediaBrowsingMetrics.itemGap,
-                  ),
+                  crossAxisCount: gridDelegate.crossAxisCount,
+                  gridDelegate: gridDelegate,
                   itemBuilder: (context, index, item) =>
                       _vodCard(item, autofocus: index == 0),
                   placeholderBuilder: (context, index) =>
@@ -499,20 +580,6 @@ class _VodScreenState extends ConsumerState<VodScreen> {
         );
       },
     );
-  }
-
-  int _posterColumnCount(double availableWidth, double scale) {
-    final maxCardWidth = _maxPosterCardWidth * scale;
-    final minCardWidth = _minPosterCardWidth * scale;
-    final minimumColumns =
-        ((availableWidth + MediaBrowsingMetrics.itemGap) /
-                (maxCardWidth + MediaBrowsingMetrics.itemGap))
-            .ceil();
-    final maximumColumns =
-        ((availableWidth + MediaBrowsingMetrics.itemGap) /
-                (minCardWidth + MediaBrowsingMetrics.itemGap))
-            .floor();
-    return minimumColumns.clamp(1, maximumColumns.clamp(1, 100));
   }
 
   /// Rendered as [MediaCategoryNav.leading] in both layouts - alongside the

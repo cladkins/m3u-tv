@@ -1,3 +1,4 @@
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/dpad_ink_well.dart';
 import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,11 +19,13 @@ class SelectableChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +37,7 @@ class SelectableChip extends StatelessWidget {
         : scheme.onSurfaceVariant;
     return DpadInkWell(
       onTap: onTap,
+      autofocus: autofocus,
       borderRadius: BorderRadius.circular(50),
       color: selected ? scheme.primaryContainer : scheme.surfaceContainerHigh,
       child: Padding(
@@ -45,7 +49,7 @@ class SelectableChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (selected) ...[
-              Icon(Icons.check, size: 16 * scale, color: foreground),
+              AppIcon(Icons.check, size: 16 * scale, color: foreground),
               SizedBox(width: 6 * scale),
             ],
             Text(

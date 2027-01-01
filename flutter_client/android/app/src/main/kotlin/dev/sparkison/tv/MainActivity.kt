@@ -1,10 +1,11 @@
 package dev.sparkison.tv
 
 import android.app.PictureInPictureParams
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
@@ -19,6 +20,7 @@ import android.widget.FrameLayout
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.tvprovider.media.tv.TvContractCompat
 import dev.sparkison.tv.mpv.MpvPlayerPlatformViewFactory
 import dev.sparkison.tv.mpv.MpvPlayerPlugin
 import io.flutter.embedding.android.FlutterActivity
@@ -30,6 +32,12 @@ class MainActivity : FlutterActivity() {
     private var mpvPlugin: MpvPlayerPlugin? = null
     private var systemUiChannel: MethodChannel? = null
     private var textInputChannel: MethodChannel? = null
+    private var apkUpdateInstaller: ApkUpdateInstaller? = null
+    private var deepLinkChannel: MethodChannel? = null
+
+    // An m3utv:// link Dart has not taken yet: it can arrive before Dart
+    // listens (a cold start). See lib/services/deep_link_service.dart.
+    private var pendingDeepLink: String? = null
 
     // Mirrors the Dart-side player route (set via applySystemUiPolicy) so
     // onUserLeaveHint knows whether leaving the app should enter PiP.
@@ -70,11 +78,42 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Applied again per-route once Dart boots (applySystemUiPolicy), but
-        // decorFitsSystemWindows must be set before the first frame too, or
+        // edge-to-edge must be set up before the first frame too, or
         // Android 15's mandatory edge-to-edge enforcement letterboxes the
         // launch theme behind the (still opaque) system bars for one frame.
         applySystemUiPolicy("browsing")
         if (isTelevisionDevice()) installTextEditorProxy()
+        // Opened from a home screen card (HomeScreenRows) or an m3utv:// link.
+        // Not when the activity is recreated, or reopened from Recents: both
+        // hand back the first intent, which would play it again.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) {
+            HomeScreenBridge.deliverLaunch(intent)
+            deliverDeepLink(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        HomeScreenBridge.deliverLaunch(intent)
+        deliverDeepLink(intent)
+    }
+
+    private fun deliverDeepLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val data = intent.data ?: return
+        if (!data.scheme.equals(DEEP_LINK_SCHEME, ignoreCase = true)) return
+        val link = data.toString()
+        pendingDeepLink = link
+        deepLinkChannel?.invokeMethod("onLink", link, object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                if (pendingDeepLink == link) pendingDeepLink = null
+            }
+
+            override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
+
+            override fun notImplemented() {}
+        })
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -138,11 +177,62 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         isInForeground = true
         CarMediaService.phoneCameToForeground()
+        HomeScreenBridge.onRowsWritten = askAboutHiddenChannels
+        askAboutHiddenChannels()
     }
 
     override fun onPause() {
         isInForeground = false
+        if (HomeScreenBridge.onRowsWritten === askAboutHiddenChannels) {
+            HomeScreenBridge.onRowsWritten = null
+        }
         super.onPause()
+    }
+
+    // Set from the lookup until the system's answer comes back, so only one
+    // prompt is ever up.
+    private var askingAboutChannel = false
+
+    /**
+     * Asks the viewer to show the app's home screen channels Android hid
+     * (all but the first, see HomeScreenRows.channelsToAskAbout), with the
+     * system's own prompt: one at a time, once each, and never over the
+     * player.
+     */
+    private val askAboutHiddenChannels: () -> Unit = fun() {
+        if (askingAboutChannel || isPlayerRouteActive || !HomeScreenRows.isSupported(this)) return
+        askingAboutChannel = true
+        HomeScreenBridge.findChannelsToAskAbout(applicationContext) { channels ->
+            val channelId = channels.firstOrNull()
+            if (channelId == null || !isInForeground || isPlayerRouteActive || isFinishing) {
+                askingAboutChannel = false
+                return@findChannelsToAskAbout
+            }
+            HomeScreenRows.markAsked(applicationContext, channelId)
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent(TvContractCompat.ACTION_REQUEST_CHANNEL_BROWSABLE)
+                        .putExtra(TvContractCompat.EXTRA_CHANNEL_ID, channelId),
+                    REQUEST_CHANNEL_BROWSABLE,
+                )
+            } catch (error: ActivityNotFoundException) {
+                // This launcher has no prompt: the channel stays under its
+                // Customize channels list.
+                Log.w(TAG, "No prompt to show channel $channelId", error)
+                askingAboutChannel = false
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CHANNEL_BROWSABLE) return
+        askingAboutChannel = false
+        // On to the next hidden channel, if there is one.
+        askAboutHiddenChannels()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -191,6 +281,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        apkUpdateInstaller = ApkUpdateInstaller(this, flutterEngine.dartExecutor.binaryMessenger)
+        deepLinkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEEP_LINK_CHANNEL).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialLink" -> {
+                        result.success(pendingDeepLink)
+                        pendingDeepLink = null
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -204,22 +306,27 @@ class MainActivity : FlutterActivity() {
         systemUiChannel = null
         textInputChannel?.setMethodCallHandler(null)
         textInputChannel = null
+        apkUpdateInstaller?.dispose()
+        apkUpdateInstaller = null
+        deepLinkChannel?.setMethodCallHandler(null)
+        deepLinkChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun applySystemUiPolicy(route: String) {
         isPlayerRouteActive = route == "player"
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        // Android 15+ (API 35) enforces edge-to-edge unconditionally and
-        // deprecates these setters/flags in favor of just leaving the system
-        // bars to draw over content; only needed below that for a transparent
-        // bar instead of the platform's default scrim.
-        if (Build.VERSION.SDK_INT < 35) {
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Transparent bars with content drawn behind them, on every API level.
+        // Android 15+ (API 35) enforces this anyway; older versions need the
+        // call.
+        WindowCompat.enableEdgeToEdge(window)
+        // Drop the platform's translucent scrim. The navigation bar one still
+        // applies on Android 15+ with 3-button navigation; the status bar
+        // setter is deprecated and has no effect there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            if (Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
                 window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
             }
         }
 
@@ -279,5 +386,8 @@ class MainActivity : FlutterActivity() {
         private var currentMpvPlugin: MpvPlayerPlugin? = null
         private const val SYSTEM_UI_CHANNEL = "m3u_tv/system_ui"
         private const val TEXT_INPUT_CHANNEL = "m3u_tv/text_input"
+        private const val REQUEST_CHANNEL_BROWSABLE = 4201
+        private const val DEEP_LINK_CHANNEL = "m3u_tv/deep_link"
+        private const val DEEP_LINK_SCHEME = "m3utv"
     }
 }

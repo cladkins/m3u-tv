@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3u_tv/features/home/home_spotlight.dart';
+import 'package:m3u_tv/features/home/home_spotlight_carousel.dart';
 import 'package:m3u_tv/features/home/home_spotlight_hero.dart';
 import 'package:m3u_tv/features/sports/sports_fixture_actions.dart';
 import 'package:m3u_tv/features/sports/sports_fixture_card.dart';
@@ -26,6 +27,7 @@ import 'package:m3u_tv/services/sports_models.dart';
 import 'package:m3u_tv/services/view_settings_service.dart';
 import 'package:m3u_tv/shared/app_callout.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
+import 'package:m3u_tv/shared/app_page_route.dart' show appPageBackground;
 import 'package:m3u_tv/shared/channel_context.dart';
 import 'package:m3u_tv/shared/channel_grid_tile.dart';
 import 'package:m3u_tv/shared/channel_sort.dart';
@@ -59,6 +61,7 @@ class HomeScreen extends ConsumerStatefulWidget {
     this.onSportsMore,
     required this.onMoviesMore,
     required this.onSeriesMore,
+    this.onCategoryMore,
     required this.onRecordingsSelect,
     this.onAioStreamsSelect,
     this.onRequestsSelect,
@@ -84,6 +87,10 @@ class HomeScreen extends ConsumerStatefulWidget {
   final bool Function()? onHandleTopLevelBack;
   final VoidCallback onMoviesMore;
   final VoidCallback onSeriesMore;
+
+  /// View all on a server category row: opens that route's screen on the
+  /// category. Null opens the plain section, like the built-in rows.
+  final void Function(String route, String categoryId)? onCategoryMore;
   final VoidCallback onRecordingsSelect;
 
   /// Open the AIOStreams and Requests screens from their opt-in Home rows.
@@ -131,6 +138,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// right layout builds immediately (a Simplified-then-Rich swap flashed and
   /// remounted every row). Falls back to Simplified if nothing was cached.
   late HomeScreenStyle _style;
+
+  /// Touch layouts' opt-in spotlight carousel (Settings > Layout).
+  late bool _mobileSpotlight;
   late NavLayout _navLayout;
   final HomeSpotlightController _spotlight = HomeSpotlightController();
   late final HomeSpotlightEnricher _enricher = HomeSpotlightEnricher(
@@ -180,6 +190,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _viewSettings = ref.read(viewSettingsServiceProvider);
     _shownPlaylistKey = ref.read(shownPlaylistKeyProvider);
     _style = _viewSettings.homeScreenStyleCached ?? HomeScreenStyle.rich;
+    _mobileSpotlight = _viewSettings.mobileHomeSpotlightSync;
     _navLayout = _viewSettings.navLayoutSync;
     _homeRows = _readHomeRows();
     _liveTvOrder = _viewSettings.liveTvBrowseOrder;
@@ -225,12 +236,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     if (rowsChanged ||
         layout != _navLayout ||
+        _mobileSpotlight != _viewSettings.mobileHomeSpotlightSync ||
         _liveTvOrder != _viewSettings.liveTvBrowseOrder ||
         _vodOrder != _viewSettings.vodBrowseOrder ||
         _seriesOrder != _viewSettings.seriesBrowseOrder) {
       setState(() {
         _homeRows = homeRows;
         _navLayout = layout;
+        _mobileSpotlight = _viewSettings.mobileHomeSpotlightSync;
         _liveTvOrder = _viewSettings.liveTvBrowseOrder;
         _vodOrder = _viewSettings.vodBrowseOrder;
         _seriesOrder = _viewSettings.seriesBrowseOrder;
@@ -420,6 +433,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 : HomeRowKind.category)) {
       return const SizedBox.shrink();
     }
+    final categoryId = custom?.categoryId;
+    final onCategoryMore = widget.onCategoryMore;
+    VoidCallback viewAll(VoidCallback section) =>
+        categoryId == null || onCategoryMore == null
+        ? section
+        : () => onCategoryMore(route, categoryId);
     ValueChanged<bool> loaded(_CatalogRow catalogRow) => custom == null
         ? (hasItems) => _onCatalogRowLoaded(catalogRow, hasItems)
         : (hasItems) => _onCustomRowLoaded(custom.id, hasItems);
@@ -433,7 +452,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         onChannelContextChanged: widget.onChannelContextChanged,
         onToggleFavorite: (channel) => _liveFavoritesService.toggle(channel.id),
         rowItemLimit: _rowItemLimit,
-        onViewAll: widget.onLiveTvMore,
+        onViewAll: viewAll(widget.onLiveTvMore),
         onLoaded: loaded(_CatalogRow.live),
         useSidebarLayout: widget.useSidebarLayout,
         onSidebarActivate: widget.onSidebarActivate,
@@ -460,7 +479,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         onVodSelect: widget.onVodSelect,
         onToggleFavorite: (item) => _vodFavoritesService.toggle(item.id),
         rowItemLimit: _rowItemLimit,
-        onViewAll: widget.onMoviesMore,
+        onViewAll: viewAll(widget.onMoviesMore),
         onLoaded: loaded(_CatalogRow.movies),
         useSidebarLayout: widget.useSidebarLayout,
         onSidebarActivate: widget.onSidebarActivate,
@@ -474,7 +493,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         onSeriesSelect: widget.onSeriesSelect,
         onToggleFavorite: (series) => _seriesFavoritesService.toggle(series.id),
         rowItemLimit: _rowItemLimit,
-        onViewAll: widget.onSeriesMore,
+        onViewAll: viewAll(widget.onSeriesMore),
         onLoaded: loaded(_CatalogRow.series),
         useSidebarLayout: widget.useSidebarLayout,
         onSidebarActivate: widget.onSidebarActivate,
@@ -505,8 +524,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     };
   }
 
+  /// The touch carousel runs up behind the status bar, like the detail
+  /// screens' backdrops; the Home route leaves that inset to this screen.
+  bool get _showsCarousel => !widget.useSidebarLayout && _mobileSpotlight;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SafeArea(
+    top: !_showsCarousel,
+    bottom: false,
+    child: _buildHome(context),
+  );
+
+  Widget _buildHome(BuildContext context) {
     final isBootstrapping = ref.watch(isBootstrappingProvider);
     final isConfigured = ref.watch(isConfiguredProvider);
     final sourceError = ref.watch(sourceErrorProvider);
@@ -620,18 +649,77 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
+    final content = [
+      if (hasSourceError) ...[
+        _OfflineBanner(message: sourceError),
+        const SizedBox(height: MediaBrowsingMetrics.pagePadding),
+      ],
+      ...rows,
+    ];
+
+    if (_showsCarousel) {
+      // The carousel runs edge to edge, so only the rows keep the padding.
+      final statusBarInset = MediaQuery.paddingOf(context).top;
+      return Scaffold(
+        body: Focus(
+          focusNode: _homeNode,
+          child: Stack(
+            children: [
+              CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: HomeSpotlightCarousel(
+                      key: ValueKey(('spotlight-carousel', playlistKey)),
+                      enricher: _enricher,
+                      includeMovies: homeRowRoutes.contains(RouteNames.vod),
+                      includeSeries: homeRowRoutes.contains(RouteNames.series),
+                      onVodSelect: widget.onVodSelect,
+                      onSeriesSelect: widget.onSeriesSelect,
+                      onProgressSelect: widget.onProgressSelect,
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.all(
+                      MediaBrowsingMetrics.pagePadding,
+                    ),
+                    sliver: SliverList.list(children: content),
+                  ),
+                ],
+              ),
+              // Keeps the status bar legible over art and rows scrolled
+              // up under it.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: statusBarInset,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          appPageBackground(context).withValues(alpha: 0.7),
+                          appPageBackground(context).withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       body: Focus(
         focusNode: _homeNode,
         child: ListView(
           padding: const EdgeInsets.all(MediaBrowsingMetrics.pagePadding),
-          children: [
-            if (hasSourceError) ...[
-              _OfflineBanner(message: sourceError),
-              const SizedBox(height: MediaBrowsingMetrics.pagePadding),
-            ],
-            ...rows,
-          ],
+          children: content,
         ),
       ),
     );
@@ -752,6 +840,14 @@ class _ContinueWatchingRowState extends ConsumerState<_ContinueWatchingRow> {
       id: 'continue-watching-more',
       title: l.homeContinueWatching,
       description: l.homeContinueWatchingMoreCount(continueWatchingOverflow),
+      kicker: l.homeViewAll,
+      icon: Icons.history,
+      // The ones the row doesn't have room for
+      artworkUrls: [
+        for (final item in _items.skip(continueWatchingRowLimit))
+          ?item.imageUrl,
+      ],
+      artworkShape: SpotlightArtworkShape.landscape,
     );
     return MediaPreviewSection(
       title: l.homeContinueWatching,
@@ -928,8 +1024,14 @@ class _LiveRowState extends ConsumerState<_LiveRow> {
         l,
         target: StaticSpotlightTarget(
           id: _viewAllId('live', custom),
-          title: l.navLiveTv,
-          description: l.homeBrowseLiveTv,
+          title: custom?.title ?? l.navLiveTv,
+          description: custom == null
+              ? l.homeBrowseLiveTv
+              : l.homeBrowseCategory(custom.title ?? l.navLiveTv),
+          kicker: l.homeViewAll,
+          icon: Icons.live_tv,
+          artworkUrls: [for (final channel in rowChannels) ?channel.logoUrl],
+          artworkShape: SpotlightArtworkShape.logo,
         ),
         onTap: widget.onViewAll,
         spotlight: spotlight,
@@ -1065,14 +1167,10 @@ class _SportsRowState extends ConsumerState<_SportsRow> {
   ) async {
     final generation = ++_generation;
     _refreshTimer?.cancel();
-    final now = DateTime.now();
-    final midnight = DateTime(now.year, now.month, now.day);
-    final from = midnight.toUtc();
-    final to = DateTime(
-      midnight.year,
-      midnight.month,
-      midnight.day + (widget.custom?.sportsDays ?? 1),
-    ).toUtc();
+    final (:from, :to) = homeSportsWindow(
+      DateTime.now(),
+      days: widget.custom?.sportsDays ?? 1,
+    );
     final rowLimit = min(
       widget.custom?.limit ?? widget.rowItemLimit,
       widget.rowItemLimit,
@@ -1110,22 +1208,7 @@ class _SportsRowState extends ConsumerState<_SportsRow> {
         _matchesFetchedAt = DateTime.now();
       }
       if (!mounted || generation != _generation) return;
-      int rank(SportsFixture fixture) {
-        final isFollowed = fixture.displayOrder.any(
-          (side) => followed.contains(side.team.key),
-        );
-        final isLive = fixture.state == SportsFixtureState.live;
-        return (isLive ? 0 : 2) + (isFollowed ? 0 : 1);
-      }
-
-      final shown =
-          watchable
-              .where((fixture) => matches[fixture.key]?.isNotEmpty ?? false)
-              .toList()
-            ..sort((a, b) {
-              final byRank = rank(a).compareTo(rank(b));
-              return byRank != 0 ? byRank : a.start.compareTo(b.start);
-            });
+      final shown = rankHomeSportsFixtures(watchable, matches, followed);
       setState(() {
         _fixtures = shown.take(rowLimit).toList();
         _matches = matches;
@@ -1242,6 +1325,13 @@ class _SportsRowState extends ConsumerState<_SportsRow> {
                 id: _viewAllId('sports', custom),
                 title: l.navSports,
                 description: l.homeBrowseSports,
+                kicker: l.homeViewAll,
+                icon: Icons.stadium_rounded,
+                artworkUrls: {
+                  for (final fixture in rowFixtures)
+                    for (final side in fixture.displayOrder) ?side.team.logoUrl,
+                }.toList(growable: false),
+                artworkShape: SpotlightArtworkShape.logo,
               ),
               onTap: onViewAll,
               spotlight: spotlight,
@@ -1329,23 +1419,30 @@ class _MoviesRow extends ConsumerStatefulWidget {
 }
 
 class _MoviesRowState extends ConsumerState<_MoviesRow> {
-  (List<Category>, MediaBrowseOrder, Set<int>, String?)? _fetchedFor;
+  (List<Category>, MediaBrowseOrder, Set<int>, String?, int)? _fetchedFor;
 
   /// Null until the first page loads. A reload keeps these on screen.
   List<VodItem>? _items;
 
-  (List<Category>, MediaBrowseOrder, Set<int>, String?) _fetchKey(
+  (List<Category>, MediaBrowseOrder, Set<int>, String?, int) _fetchKey(
     List<Category> categories,
+    int dvrContentRevision,
   ) => (
     categories,
     widget.order,
     // Only a change in the favorites the order leads with moves the row.
     widget.order.favoritesFirst ? widget.favoriteVodIds : const <int>{},
     widget.custom?.categoryId,
+    // A DVR recording added or deleted rewrites the catalog under the row.
+    dvrContentRevision,
   );
 
-  void _fetch(List<Category> categories, CatalogRepository repo) {
-    final key = _fetchKey(categories);
+  void _fetch(
+    List<Category> categories,
+    int dvrContentRevision,
+    CatalogRepository repo,
+  ) {
+    final key = _fetchKey(categories, dvrContentRevision);
     _fetchedFor = key;
     unawaited(() async {
       List<VodItem> items;
@@ -1374,8 +1471,13 @@ class _MoviesRowState extends ConsumerState<_MoviesRow> {
   @override
   Widget build(BuildContext context) {
     final categories = ref.watch(vodCategoriesProvider);
-    if (_fetchKey(categories) != _fetchedFor) {
-      _fetch(categories, ref.read(catalogRepositoryProvider));
+    final dvrContentRevision = ref.watch(dvrContentRevisionProvider);
+    if (_fetchKey(categories, dvrContentRevision) != _fetchedFor) {
+      _fetch(
+        categories,
+        dvrContentRevision,
+        ref.read(catalogRepositoryProvider),
+      );
     }
     final items = _items;
     if (items != null && items.isEmpty) return const SizedBox.shrink();
@@ -1392,8 +1494,15 @@ class _MoviesRowState extends ConsumerState<_MoviesRow> {
         l,
         target: StaticSpotlightTarget(
           id: _viewAllId('movies', custom),
-          title: l.navVod,
-          description: l.homeBrowseMovies,
+          title: custom?.title ?? l.navVod,
+          description: custom == null
+              ? l.homeBrowseMovies
+              : l.homeBrowseCategory(custom.title ?? l.navVod),
+          kicker: l.homeViewAll,
+          icon: Icons.movie,
+          artworkUrls: [
+            for (final item in items ?? const <VodItem>[]) ?item.logoUrl,
+          ],
         ),
         onTap: widget.onViewAll,
         spotlight: spotlight,
@@ -1461,23 +1570,30 @@ class _SeriesRow extends ConsumerStatefulWidget {
 }
 
 class _SeriesRowState extends ConsumerState<_SeriesRow> {
-  (List<Category>, MediaBrowseOrder, Set<int>, String?)? _fetchedFor;
+  (List<Category>, MediaBrowseOrder, Set<int>, String?, int)? _fetchedFor;
 
   /// Null until the first page loads. A reload keeps these on screen.
   List<Series>? _items;
 
-  (List<Category>, MediaBrowseOrder, Set<int>, String?) _fetchKey(
+  (List<Category>, MediaBrowseOrder, Set<int>, String?, int) _fetchKey(
     List<Category> categories,
+    int dvrContentRevision,
   ) => (
     categories,
     widget.order,
     // Only a change in the favorites the order leads with moves the row.
     widget.order.favoritesFirst ? widget.favoriteSeriesIds : const <int>{},
     widget.custom?.categoryId,
+    // A DVR recording added or deleted rewrites the catalog under the row.
+    dvrContentRevision,
   );
 
-  void _fetch(List<Category> categories, CatalogRepository repo) {
-    final key = _fetchKey(categories);
+  void _fetch(
+    List<Category> categories,
+    int dvrContentRevision,
+    CatalogRepository repo,
+  ) {
+    final key = _fetchKey(categories, dvrContentRevision);
     _fetchedFor = key;
     unawaited(() async {
       List<Series> items;
@@ -1506,8 +1622,13 @@ class _SeriesRowState extends ConsumerState<_SeriesRow> {
   @override
   Widget build(BuildContext context) {
     final categories = ref.watch(seriesCategoriesProvider);
-    if (_fetchKey(categories) != _fetchedFor) {
-      _fetch(categories, ref.read(catalogRepositoryProvider));
+    final dvrContentRevision = ref.watch(dvrContentRevisionProvider);
+    if (_fetchKey(categories, dvrContentRevision) != _fetchedFor) {
+      _fetch(
+        categories,
+        dvrContentRevision,
+        ref.read(catalogRepositoryProvider),
+      );
     }
     final items = _items;
     if (items != null && items.isEmpty) return const SizedBox.shrink();
@@ -1524,8 +1645,15 @@ class _SeriesRowState extends ConsumerState<_SeriesRow> {
         l,
         target: StaticSpotlightTarget(
           id: _viewAllId('series', custom),
-          title: l.navSeries,
-          description: l.homeBrowseSeries,
+          title: custom?.title ?? l.navSeries,
+          description: custom == null
+              ? l.homeBrowseSeries
+              : l.homeBrowseCategory(custom.title ?? l.navSeries),
+          kicker: l.homeViewAll,
+          icon: Icons.tv,
+          artworkUrls: [
+            for (final series in items ?? const <Series>[]) ?series.coverUrl,
+          ],
         ),
         onTap: widget.onViewAll,
         spotlight: spotlight,
@@ -1573,11 +1701,15 @@ class _EntryPointRow extends StatelessWidget {
     required this.useSidebarLayout,
     required this.onSidebarActivate,
     required this.spotlight,
+    this.artworkUrls = const [],
   });
 
   final String targetId;
   final String title;
   final IconData icon;
+
+  /// Previewed in the rich hero; the [icon] stands in without any.
+  final List<String> artworkUrls;
   final String cardTitle;
   final String subtitle;
   final VoidCallback onTap;
@@ -1592,22 +1724,33 @@ class _EntryPointRow extends StatelessWidget {
       id: targetId,
       title: cardTitle,
       description: subtitle,
+      icon: icon,
+      artworkUrls: artworkUrls,
     );
-    return MediaPreviewSection(
+    final item = MediaPreviewItem(
+      title: cardTitle,
+      subtitle: subtitle,
+      fallbackIcon: icon,
+      onTap: onTap,
+      onFocused: spotlight == null ? null : () => spotlight.select(target),
+      onHoverChanged: spotlight?.hoverHandler(target),
+    );
+    // Continue Watching's size, so the entry rows line up with it.
+    return MediaPreviewSection.builder(
       title: title,
       titleIcon: icon,
       // Never shown: the row always has its one card.
       emptyLabel: subtitle,
-      items: [
-        MediaPreviewItem(
-          title: cardTitle,
-          subtitle: subtitle,
-          fallbackIcon: icon,
-          onTap: onTap,
-          onFocused: spotlight == null ? null : () => spotlight.select(target),
-          onHoverChanged: spotlight?.hoverHandler(target),
-        ),
-      ],
+      itemCount: 1,
+      baseCardWidth: MediaBrowsingMetrics.landscapeCardWidth,
+      baseCardHeight: MediaBrowsingMetrics.landscapeCardHeight,
+      itemBuilder: (context, index, size, {required autofocus}) =>
+          PreviewEntryTile(
+            item: item,
+            width: size.width,
+            artworkUrls: artworkUrls,
+            autofocus: autofocus,
+          ),
       useSidebarLayout: useSidebarLayout,
       onSidebarActivate: onSidebarActivate,
     );
@@ -1642,6 +1785,9 @@ class _RecordingsRow extends ConsumerWidget {
       subtitle: dvrRecordings.isEmpty
           ? l.homeDvrRecordingsBrowse
           : l.dvrStorageRecordingCount(dvrRecordings.length),
+      artworkUrls: [
+        for (final recording in dvrRecordings) ?recording.posterUrl,
+      ],
       onTap: onRecordingsSelect,
       useSidebarLayout: useSidebarLayout,
       onSidebarActivate: onSidebarActivate,

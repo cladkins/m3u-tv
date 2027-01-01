@@ -45,7 +45,7 @@ If a build fails with `Package product '<plugin>' requires minimum platform vers
 ### Web (experimental)
 
 ```bash
-scripts/fetch-web-assets.sh       # once, and again after bumping drift or sqlite3
+scripts/fetch-web-assets.sh       # once, and again after bumping drift, sqlite3 or M3U Web
 flutter run -d chrome --wasm      # add --release for realistic performance
 flutter build web --wasm
 ```
@@ -105,6 +105,8 @@ Some plugins (e.g. `wakelock_plus` >= 1.8.0) add tvOS support directly to their 
 Release builds work with no extra setup — the app ships with a built-in public Trakt
 client id. See the [Trakt setup](#trakt-setup) note at the end of this section if
 you're maintaining a fork and want to use your own client id instead.
+
+`scripts/build-release.sh` runs the steps below for you. Pass platforms (`android`, `ios`, `tvos`, `macos`, `linux`, `windows` or `all`), or run it with none to pick from a menu of what the current machine can build. Artifacts land in `build/release/v<version>/` with the GitHub Release file names. `--upload` sends Apple builds to App Store Connect (needs `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` and the `.p8` key in `~/.appstoreconnect/private_keys/`; otherwise it offers them to Transporter). Apple builds that aren't uploaded are offered to Transporter in a single prompt after every platform finishes, so an `all` run doesn't stop between builds, and `--xcode` stops after archiving and opens the archive in Xcode's Organizer. Run `./scripts/build-release.sh --help` for every option.
 
 ### Android TV / Android (release APK / App Bundle)
 
@@ -240,8 +242,40 @@ Things to know before submitting:
 ### Linux
 
 ```bash
-flutter build linux --release
+linux/packaging/build-linux-release.sh
 ```
+
+That's the same script CI and the release workflow run. It needs an **Ubuntu 24.04 x86_64** host with:
+
+```bash
+sudo apt-get install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+  libwayland-dev libegl-dev libsecret-1-dev libjsoncpp-dev libx11-dev libxi-dev \
+  gsettings-desktop-schemas zstd imagemagick zsync desktop-file-utils \
+  libmujs3 liblua5.2-0 libdisplay-info1 libva-wayland2 dconf-gsettings-backend \
+  flatpak flatpak-builder
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+```
+
+It downloads the pinned libmpv from `mpv-build.lock.json` (FFmpeg, libplacebo, dav1d and libass are compiled into it), builds against it, then makes the bundle portable and cuts every package from that one tree into `build/linux-release/`:
+
+| Package | Notes |
+|---|---|
+| `m3u-tv-v<version>-linux.zip` | Portable. Unzip and run `./m3u-tv.sh` (not `m3u_tv` directly). |
+| `m3u-tv-v<version>-linux-x86_64.AppImage` | Gear Lever and AppImageUpdate find updates from GitHub Releases. For hosts without FUSE: `--appimage-extract-and-run`. |
+| `m3u-tv-v<version>-linux-amd64.deb` | Installs to `/opt/m3u-tv`, launches as `m3u-tv`. Debian 13+ / Ubuntu 24.04+. |
+| `m3u-tv-v<version>-linux-x86_64.flatpak` | `flatpak install --user <file>`. Uses the Freedesktop 25.08 runtime from Flathub. Keeps its own data under `~/.var/app/dev.sparkison.tv`. |
+
+Pass `--formats zip,appimage` (any subset of `zip,appimage,deb,flatpak`) to build fewer packages, and `--skip-build` to repackage an existing release build. `scripts/build-release.sh linux` calls it too, and only builds the Flatpak when `flatpak-builder` is installed.
+
+How the bundle stays portable:
+
+- **What ships:** `linux/packaging/bundle-libs.sh` copies every library the app and libmpv need, plus the GTK/GIO modules and GSettings schemas GTK loads at runtime.
+- **What comes from the host:** the libraries in `linux/packaging/host-libraries.txt` - glibc, the C++ runtime, GPU/VA-API/VDPAU/Vulkan, Wayland/X11, ALSA and fontconfig/freetype. These have to match the running driver, compositor and font setup, so hardware decoding uses the system's own drivers on every distro.
+- **Launcher:** `m3u-tv.sh` points the loader and GTK at the bundle. Programs the app opens, such as the browser for sign-in links, get the user's original environment back through `lib/host-launch.sh`.
+- **Checks:** `linux/packaging/check-bundle.py` fails the build if any dependency is missing, or loads from the host without being on that list, or if the Wayland video plane wasn't compiled in. It also plays a sample through the bundled libmpv. The `.deb`'s `Depends` is generated from the same check.
+
+Requirements: x86_64 with **glibc 2.39 or newer** (the build host's), plus the usual desktop graphics and audio libraries. A plain `flutter build linux --release` still works for development and uses the system libmpv.
 
 ### Windows
 
@@ -333,13 +367,14 @@ Apple listings use their own source sets, so Apple-specific screenshots stay out
 | `tvos*.png` | tvOS screenshots (source: 1920 × 1080 or 3840 × 2160) |
 | `ios*.png` | iPhone screenshots (source: 1206 × 2622) |
 | `ipados*.png` | iPad screenshots (source: 1668 × 2420) |
+| `duo*.png` | iPhone Duo screenshots (source: a Duo simulator capture, inner 2007 × 2853 or outer 1398 × 2034, portrait or landscape; each capture goes to its own display's folder, other sizes are resized into both) |
 | `macos*.png` | Mac App Store screenshots (source: a Cmd+Shift+5 window capture, window sized close to 16:10) |
 | `tv*.png` | Android TV screenshots (source: 1920 × 1080 or 3840 × 2160) |
 | `mobile*.png` | Android Phone screenshots (source: 1206 × 2622) |
 | `tablet*.png` | Android Tablet screenshots (source: 1668 × 2420) |
 | `desktop*.png` | Generic desktop set for the docs (source: 1712 × 1115); macOS falls back to it |
 
-Only `<prefix><number>.png` matches, so `tv*` never picks up `tvos*` files. If an Apple set has no files, the generator falls back to its generic set (`tvos` → `tv`, `ios` → `mobile`, `ipados` → `tablet`, `macos` → `desktop`). Each run clears the PNGs it previously generated in its output folders, so renamed or removed sources don't linger. Mac screenshots (`macos*`, or `desktop*` as the fallback) are expected to be window captures: the generator crops off the transparent drop-shadow margin and the 1px window outline, fills the rounded corners with the window's edge colour, and writes an opaque PNG with no alpha channel, which App Store Connect requires.
+Only `<prefix><number>.png` matches, so `tv*` never picks up `tvos*` files. If an Apple set has no files, the generator falls back to its generic set (`tvos` → `tv`, `ios` → `mobile`, `ipados` → `tablet`, `macos` → `desktop`). `duo` has no fallback (the phone sets are too tall to crop to the Duo's ratio), so the Duo step is skipped until `duo*.png` files exist. Each run clears the PNGs it previously generated in its output folders, so renamed or removed sources don't linger. Mac screenshots (`macos*`, or `desktop*` as the fallback) are expected to be window captures: the generator crops off the transparent drop-shadow margin and the 1px window outline, fills the rounded corners with the window's edge colour, and writes an opaque PNG with no alpha channel, which App Store Connect requires.
 
 ## Trakt setup
 
@@ -377,6 +412,60 @@ Simkl uses a public client id for its device login. The app ships with a default
    ```bash
    flutter run --dart-define=SIMKL_CLIENT_ID=your_client_id -d <device-id>
    ```
+
+## Deep links
+
+The app registers the `m3utv` URL scheme on tvOS, iOS and Android. A play link opens the app and starts playback, using the ids the Xtream API returns:
+
+| Link | Result |
+| --- | --- |
+| `m3utv://play?type=live&stream_id=16777` | Plays the live channel |
+| `m3utv://play?type=vod&stream_id=42` | Plays the movie (with the resume prompt when progress exists) |
+| `m3utv://play?type=series&stream_id=7` | Opens the series details (`series_id` works too) |
+| `m3utv://play?url=<encoded stream URL>` | Plays the live channel or movie an Xtream stream URL (`/live/user/pass/16777.m3u8`) points to |
+| `m3utv://multiview?name=Sunday%20Football` | Opens the saved multiview with that name (any case) |
+| `m3utv://multiview?stream_ids=101,102,103` | Opens these live channels in the Multiview grid (up to 9) |
+
+`type` defaults to `live`. The id must exist in the active playlist, otherwise the app shows a "Couldn't open link" toast. Native code hands the URL to Dart over the `m3u_tv/deep_link` channel (`lib/services/deep_link_service.dart`), and `AppShell` resolves it against the catalog.
+
+`url` is for senders that only know the stream's address. The app takes the stream id out of it and plays that item from the active playlist; it never opens the address itself. The link then carries the playlist's username and password, so prefer `stream_id` where you can.
+
+Test commands:
+
+```bash
+adb shell am start -a android.intent.action.VIEW -d "m3utv://play?type=live\&stream_id=16777"
+xcrun simctl openurl booted "m3utv://play?type=live&stream_id=16777"
+```
+
+Home Assistant (Apple TV integration):
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.apple_tv
+data:
+  media_content_type: url
+  media_content_id: "m3utv://play?type=live&stream_id=16777"
+```
+
+Open a saved multiview every Sunday at noon:
+
+```yaml
+alias: Sunday Football multiview
+triggers:
+  - trigger: time
+    at: "12:00:00"
+conditions:
+  - condition: time
+    weekday: [sun]
+actions:
+  - action: media_player.play_media
+    target:
+      entity_id: media_player.apple_tv
+    data:
+      media_content_type: url
+      media_content_id: "m3utv://multiview?name=Sunday%20Football"
+```
 
 ## Developer dart-defines
 
@@ -469,6 +558,6 @@ See [../docs/release/platform-release-matrix.md](../docs/release/platform-releas
 
 | Tool | Version |
 |---|---|
-| Flutter SDK | 3.47.7 (pinned in `.github/workflows`) |
-| flutter-tvos | 1.11.3 (Flutter 3.47.7) |
+| Flutter SDK | 3.50.4 (pinned in `.github/workflows`) |
+| flutter-tvos | 1.13.2 (Flutter 3.50.2, the newest port so far) |
 | Dart | `^3.12.0` |

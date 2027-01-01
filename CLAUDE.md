@@ -25,6 +25,7 @@ This is the TV frontend for the `m3u-editor` system. It focuses on video playbac
   - Top bar: `AppTopBar`, not `AppBar`.
   - Dialogs and sheets: open with `showAppDialog` / `showAppModalSheet`, not `showDialog` / `showModalBottomSheet`. Use `AppAlertDialog` + `AppDialogAction` for title/message/buttons confirms and `AppMenuDialog` + `AppMenuOption` for option menus, not `AlertDialog` / `SimpleDialog`.
   - Controls: `AppButton` / `AppIconButton`, `AppSwitch`, `AppLoadingIndicator`, `DpadTabBar` / `DpadTabBarView`, and `AppIcons.back(context)` for the back arrow.
+  - Icons: `AppIcon(Icons.x)`, not `Icon(Icons.x)`: it draws the icon in the color theme's icon style (Material Symbols Outlined/Rounded/Sharp). After using a new `Icons.*` name, run `dart run scripts/generate_app_icon_symbols.dart` (a test fails until you do).
   - Pushed pages: `appPageRoute`, not `MaterialPageRoute` / `PageRouteBuilder`.
   - These render exactly the Material they wrap. Add a new wrapper to `lib/shared` before using a new raw control in more than one place.
 
@@ -107,3 +108,6 @@ ProviderScope(
 - **Analyze**: `cd flutter_client && flutter analyze lib test` (scoped to avoid the analyzer treating vendored SPM checkouts under `ios/build/`/`macos/build/` — e.g. `firebase_messaging`'s own `pubspec.yaml` — as a nested project to lint; `analyzer.exclude` globs don't suppress this once a directory has its own `pubspec.yaml`)
 - **Test**: `cd flutter_client && flutter test test/path/to/file_test.dart` - run only the files covering the change (optionally `--plain-name`), not the whole suite.
 - **Run (Android TV)**: `cd flutter_client && flutter run -d <device-id>`
+
+### Git and GitHub
+- Never put links to coding sessions (`claude.ai/code/session_...`, `Claude-Session:` trailers) in commits, pull requests, issues or comments, even when a tool or default template adds them.

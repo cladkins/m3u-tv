@@ -2,14 +2,17 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show IconData;
 
 import 'package:m3u_tv/features/sports/sports_fixture_card.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
+import 'package:m3u_tv/services/aiostreams_api_service.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/sports_models.dart';
 import 'package:m3u_tv/shared/formatters.dart';
 import 'package:m3u_tv/shared/media_browsing_widgets.dart'
     show HoverIntentCallback;
+import 'package:m3u_tv/shared/meta_chip_data.dart';
 
 /// What the rich Home's spotlight hero is currently describing: the card
 /// that last took focus in one of the rows below it.
@@ -55,8 +58,21 @@ class ProgressSpotlightTarget extends HomeSpotlightTarget {
 
   @override
   String get key =>
-      'progress:${progress.contentType.name}:${progress.streamId}'
+      'progress:${progress.contentType.name}'
+      ':${progress.contentType == ContentType.aiostreams ? progress.aioItemId : progress.streamId}'
       ':${progress.upNext}';
+}
+
+/// A movie or series from an AIOStreams catalog. The catalog's own meta
+/// carries the art and plot, so it needs no extra fetch.
+class AioStreamsSpotlightTarget extends HomeSpotlightTarget {
+  const AioStreamsSpotlightTarget(this.item, {required this.integrationId});
+
+  final AIOStreamsItem item;
+  final int integrationId;
+
+  @override
+  String get key => 'aio:$integrationId:${item.type}:${item.id}';
 }
 
 /// A game in Home's Sports row, with the channels that carry it.
@@ -70,17 +86,30 @@ class SportsSpotlightTarget extends HomeSpotlightTarget {
   String get key => 'sports:${fixture.league.id}:${fixture.id}';
 }
 
-/// A non-media card (DVR shortcut, "See all"): title and a line of text.
+/// How [StaticSpotlightTarget.artworkUrls] are drawn in the hero.
+enum SpotlightArtworkShape { poster, landscape, logo }
+
+/// A non-media card (DVR shortcut, "View all"): title and a line of text,
+/// shown with a preview of what it leads to ([artworkUrls]) or, without any,
+/// a large [icon].
 class StaticSpotlightTarget extends HomeSpotlightTarget {
   const StaticSpotlightTarget({
     required this.id,
     required this.title,
     this.description,
+    this.kicker,
+    this.icon,
+    this.artworkUrls = const [],
+    this.artworkShape = SpotlightArtworkShape.poster,
   });
 
   final String id;
   final String title;
   final String? description;
+  final String? kicker;
+  final IconData? icon;
+  final List<String> artworkUrls;
+  final SpotlightArtworkShape artworkShape;
 
   @override
   String get key => 'static:$id';
@@ -108,6 +137,10 @@ class HomeSpotlight {
     this.endsAt,
     this.playLength,
     this.crestUrls = const [],
+    this.icon,
+    this.artworkUrls = const [],
+    this.artworkShape = SpotlightArtworkShape.poster,
+    this.largeTitle = false,
   });
 
   final String key;
@@ -131,7 +164,7 @@ class HomeSpotlight {
 
   /// Line under the title: episode numbering and name.
   final String? secondaryTitle;
-  final List<String> chips;
+  final List<MetaChipData> chips;
 
   /// 0-1 bar under the chips (live programme or watch progress).
   final double? progress;
@@ -152,6 +185,19 @@ class HomeSpotlight {
   /// Team crests shown large where backdrop art would be (a game has none),
   /// in the matchup's order.
   final List<String> crestUrls;
+
+  /// Emblem shown large where backdrop art would be, for a non-media card
+  /// with no [artworkUrls].
+  final IconData? icon;
+
+  /// A fanned preview of what a non-media card leads to (a row's posters),
+  /// shown where backdrop art would be.
+  final List<String> artworkUrls;
+  final SpotlightArtworkShape artworkShape;
+
+  /// Draws [title] as a large wordmark, sized like a clearlogo, for cards
+  /// that never have one (a section name such as "Movies").
+  final bool largeTitle;
 }
 
 /// Debounces focus changes into the hero. A D-pad held down steps through a
@@ -376,11 +422,14 @@ HomeSpotlight resolveHomeSpotlight(
         backdropUrl: backdrop,
         toneUrl: backdrop ?? nullIfBlank(info?.coverUrl) ?? item.logoUrl,
         chips: [
-          ?(nullIfBlank(info?.year) ?? item.year),
-          ?nullIfBlank(info?.contentRating),
-          ?nullIfBlank(info?.genre),
-          ?formatRuntimeText(info?.duration),
-          if (rating != null && rating > 0) formatRating(rating),
+          if (nullIfBlank(info?.year) ?? item.year case final year?)
+            MetaChipData.year(year),
+          if (nullIfBlank(info?.contentRating) case final certification?)
+            MetaChipData.certification(certification),
+          if (nullIfBlank(info?.genre) case final genre?)
+            MetaChipData.genre(genre),
+          ?MetaChipData.runtimeText(info?.duration),
+          if (rating != null && rating > 0) MetaChipData.rating(rating),
         ],
         plot: nullIfBlank(info?.plot),
         playLength: parseRuntimeText(info?.duration),
@@ -396,12 +445,13 @@ HomeSpotlight resolveHomeSpotlight(
         backdropUrl: backdrop,
         toneUrl: backdrop ?? series.coverUrl,
         chips: [
-          ?series.year,
-          ?nullIfBlank(series.contentRating),
-          ?series.genre,
+          if (series.year case final year?) MetaChipData.year(year),
+          if (nullIfBlank(series.contentRating) case final certification?)
+            MetaChipData.certification(certification),
+          if (series.genre case final genre?) MetaChipData.genre(genre),
           if (series.episodeRunTime case final minutes?)
-            formatRuntime(Duration(minutes: minutes)),
-          if (rating != null && rating > 0) formatRating(rating),
+            MetaChipData.runtime(formatRuntime(Duration(minutes: minutes))),
+          if (rating != null && rating > 0) MetaChipData.rating(rating),
         ],
         plot: nullIfBlank(series.plot),
       );
@@ -421,10 +471,49 @@ HomeSpotlight resolveHomeSpotlight(
     case SportsSpotlightTarget():
       return _sportsSpotlight(target, format);
 
-    case StaticSpotlightTarget(:final title, :final description):
-      return HomeSpotlight(key: target.key, title: title, plot: description);
+    case AioStreamsSpotlightTarget(:final item):
+      final backdrop = nullIfBlank(item.background);
+      return HomeSpotlight(
+        key: target.key,
+        title: item.name,
+        clearLogoUrl: nullIfBlank(item.clearLogoUrl),
+        backdropUrl: backdrop,
+        toneUrl: backdrop ?? nullIfBlank(item.poster),
+        chips: [
+          if (nullIfBlank(item.year) case final year?) MetaChipData.year(year),
+          for (final genre in item.genres.take(2))
+            if (nullIfBlank(genre) case final genre?) MetaChipData.genre(genre),
+          ?MetaChipData.runtimeText(item.runtime),
+          ?MetaChipData.ratingText(item.imdbRating),
+        ],
+        plot: nullIfBlank(item.description),
+        playLength: item.type == 'series'
+            ? null
+            : parseRuntimeText(item.runtime),
+      );
+
+    case StaticSpotlightTarget():
+      final artwork = target.artworkUrls
+          .map(nullIfBlank)
+          .nonNulls
+          .take(_maxStaticArtwork)
+          .toList(growable: false);
+      return HomeSpotlight(
+        key: target.key,
+        title: target.title,
+        kicker: target.kicker,
+        plot: target.description,
+        toneUrl: artwork.firstOrNull,
+        icon: target.icon,
+        artworkUrls: artwork,
+        artworkShape: target.artworkShape,
+        largeTitle: true,
+      );
   }
 }
+
+/// Most cards a non-media spotlight fans out.
+const int _maxStaticArtwork = 5;
 
 HomeSpotlight _sportsSpotlight(
   SportsSpotlightTarget target,
@@ -459,11 +548,15 @@ HomeSpotlight _sportsSpotlight(
     kicker: leagueLogo == null ? fixture.league.name : null,
     secondaryTitle: scoreLine ?? (leagueLogo == null ? null : title),
     chips: [
-      if (fixture.state == SportsFixtureState.live)
-        ?nullIfBlank(fixture.statusDetail)
+      if (nullIfBlank(fixture.statusDetail) case final status?
+          when fixture.state == SportsFixtureState.live)
+        MetaChipData.highlight(status)
       else if (fixture.state == SportsFixtureState.scheduled)
-        l.homeSportsStartsAt(format.timeOfDay(fixture.start.toLocal())),
-      ...fixture.broadcasts.take(3),
+        MetaChipData.schedule(
+          l.homeSportsStartsAt(format.timeOfDay(fixture.start.toLocal())),
+        ),
+      for (final broadcast in fixture.broadcasts.take(3))
+        MetaChipData.channel(broadcast),
     ],
     footnote: target.channelNames.isEmpty
         ? null
@@ -511,11 +604,13 @@ HomeSpotlight _channelSpotlight(
     kickerLogoUrl: channel.logoUrl,
     secondaryTitle: secondary.isEmpty ? null : secondary,
     chips: [
-      if (program.isNew) l.epgBadgeNew,
-      if (program.isPremiere) l.epgBadgePremiere,
-      ?nullIfBlank(program.category),
-      if (program.year != null) '${program.year}',
-      ?nullIfBlank(program.rating),
+      if (program.isNew) MetaChipData.highlight(l.epgBadgeNew),
+      if (program.isPremiere) MetaChipData.highlight(l.epgBadgePremiere),
+      if (nullIfBlank(program.category) case final category?)
+        MetaChipData.genre(category),
+      if (program.year != null) MetaChipData.year('${program.year}'),
+      if (nullIfBlank(program.rating) case final certification?)
+        MetaChipData.certification(certification),
     ],
     progress: epg.progress,
     progressLabel:
@@ -559,7 +654,13 @@ HomeSpotlight _progressSpotlight(
   final genre = nullIfBlank(progress.genre);
   final rating = nullIfBlank(progress.rating);
 
-  if (progress.contentType == ContentType.episode) {
+  // AIOStreams progress has its own content type; an entry with a season
+  // is an episode.
+  final isEpisode =
+      progress.contentType == ContentType.episode ||
+      (progress.contentType == ContentType.aiostreams &&
+          progress.seasonNumber != null);
+  if (isEpisode) {
     final series = progress.seriesId == null
         ? null
         : enricher.series(progress.seriesId!);
@@ -591,11 +692,12 @@ HomeSpotlight _progressSpotlight(
       badge: progress.upNext ? l.homeUpNext : null,
       secondaryTitle: secondary.isEmpty ? null : secondary,
       chips: [
-        ?series?.year,
-        ?nullIfBlank(series?.contentRating),
-        ?genre,
-        ?runtime,
-        ?formatRatingText(rating),
+        if (series?.year case final year?) MetaChipData.year(year),
+        if (nullIfBlank(series?.contentRating) case final certification?)
+          MetaChipData.certification(certification),
+        if (genre != null) MetaChipData.genre(genre),
+        if (runtime != null) MetaChipData.runtime(runtime),
+        ?MetaChipData.ratingText(rating),
       ],
       progress: fraction,
       progressLabel: timeLeft,
@@ -618,14 +720,19 @@ HomeSpotlight _progressSpotlight(
         nullIfBlank(progress.thumbnailUrl) ??
         nullIfBlank(info?.coverUrl),
     chips: [
-      ?(nullIfBlank(info?.year) ?? nullIfBlank(progress.year)),
-      ?nullIfBlank(info?.contentRating),
-      ?(genre ?? nullIfBlank(info?.genre)),
-      ?(runtime ?? formatRuntimeText(info?.duration)),
+      if (nullIfBlank(info?.year) ?? nullIfBlank(progress.year)
+          case final year?)
+        MetaChipData.year(year),
+      if (nullIfBlank(info?.contentRating) case final certification?)
+        MetaChipData.certification(certification),
+      if (genre ?? nullIfBlank(info?.genre) case final genre?)
+        MetaChipData.genre(genre),
+      if (runtime ?? formatRuntimeText(info?.duration) case final runtime?)
+        MetaChipData.runtime(runtime),
       if (rating != null)
-        formatRatingText(rating)!
+        MetaChipData.ratingText(rating)!
       else if (infoRating != null && infoRating > 0)
-        formatRating(infoRating),
+        MetaChipData.rating(infoRating),
     ],
     progress: fraction,
     progressLabel: timeLeft,

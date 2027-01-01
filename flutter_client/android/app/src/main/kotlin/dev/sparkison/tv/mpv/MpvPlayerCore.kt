@@ -271,6 +271,13 @@ class MpvPlayerCore(
                         // cost and, on a failed open, a yt-dlp spawn with the
                         // stream's access token in its argv.
                         setOption("ytdl", "no")
+                        // Builtin Lua scripts nothing in the app reaches;
+                        // see UNUSED_BUILTIN_SCRIPT_OPTIONS. Best-effort:
+                        // mpv only defines these with Lua built in, and a
+                        // missing option must not stop the player starting.
+                        for (name in UNUSED_BUILTIN_SCRIPT_OPTIONS) {
+                            runCatching { setOption(name, "no") }
+                        }
                         // Unlike the macOS/Windows/Linux cores, this vendored
                         // Android libmpv build has no font backend at all
                         // (no fontconfig, and no CoreText/DirectWrite
@@ -413,6 +420,7 @@ class MpvPlayerCore(
         startPositionMs: Int,
         isLive: Boolean,
         isCatchup: Boolean,
+        isGrowing: Boolean,
         userAgent: String?,
         headers: Map<String, String>?,
         externalSubtitles: List<Triple<String, String?, String?>>,
@@ -470,7 +478,17 @@ class MpvPlayerCore(
                     // probe rewind inside a larger stream buffer: a catchup open then costs
                     // one request to the provider instead of three. Reset for every other
                     // load, for the same reason as above.
-                    current.setProperty("demuxer-lavf-o", if (isCatchup) "skip_estimate_duration_from_pts=1" else "")
+                    // An unfinished recording's playlist opens at its first segment: FFmpeg
+                    // joins one near the end by default, and then maps seeks from there
+                    // instead of from the start.
+                    current.setProperty(
+                        "demuxer-lavf-o",
+                        when {
+                            isCatchup -> "skip_estimate_duration_from_pts=1"
+                            isGrowing -> "live_start_index=0"
+                            else -> ""
+                        },
+                    )
                     current.setProperty("stream-buffer-size", if (isCatchup) "4MiB" else "128KiB")
                     // A live stream arrives at 1x, so mpv's default of
                     // resuming a stall once 1 s is buffered rides the live
@@ -565,6 +583,28 @@ class MpvPlayerCore(
         if (property != "audio-delay" && property != "sub-delay") return
         if (!seconds.isFinite()) return
         setProperty(property, seconds.toString())
+    }
+
+    /**
+     * The subtitle style, as mpv options by name (`SubtitleStyle.mpvOptions`
+     * on the Dart side). A null value puts back mpv's own default. Names
+     * outside [SUBTITLE_STYLE_OPTIONS] are ignored.
+     */
+    fun setSubtitleStyle(options: Map<String, String?>) {
+        scope.launch {
+            mutex.withLock {
+                val current = player ?: return@withLock
+                for ((name, value) in options) {
+                    if (name !in SUBTITLE_STYLE_OPTIONS) continue
+                    try {
+                        val resolved = value ?: current.getString("option-info/$name/default-value") ?: continue
+                        current.setProperty(name, resolved)
+                    } catch (_: Exception) {
+                        // One refused option must not stop the rest.
+                    }
+                }
+            }
+        }
     }
 
     private fun setProperty(name: String, value: String) {
@@ -885,6 +925,39 @@ class MpvPlayerCore(
     }
 
     companion object {
+        /**
+         * mpv's builtin Lua scripts that nothing in the app reaches: the stats
+         * overlay, console, selection menus, drag-to-pan, the `open` prompt and
+         * the context menu answer key bindings and script messages this app
+         * never sends, and auto-profiles serves a config file the player never
+         * reads. Each is a Lua state started by `mpv_initialize`, most keep a
+         * thread for the life of the player, and the first `loadfile` waits
+         * for all of them: about 50 ms to first frame and 4-6 MB of native
+         * heap per player. Options, so set before init.
+         */
+        private val UNUSED_BUILTIN_SCRIPT_OPTIONS = listOf(
+            "load-stats-overlay",
+            "load-console",
+            "load-auto-profiles",
+            "load-select",
+            "load-positioning",
+            "load-commands",
+            "load-context-menu",
+        )
+
+        private val SUBTITLE_STYLE_OPTIONS = setOf(
+            "sub-scale",
+            "sub-color",
+            "sub-bold",
+            "sub-outline-color",
+            "sub-outline-size",
+            "sub-shadow-offset",
+            "sub-shadow-color",
+            "sub-border-style",
+            "sub-back-color",
+            "sub-margin-y",
+        )
+
         private const val TAG = "MpvPlayerCore"
 
         // How long surfaceDestroyed blocks waiting for the queued handoff to

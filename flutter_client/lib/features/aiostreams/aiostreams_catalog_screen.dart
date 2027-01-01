@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:dpad/dpad.dart';
 import 'package:m3u_tv/features/aiostreams/aiostreams_detail_screen.dart';
+import 'package:m3u_tv/features/home/home_spotlight.dart';
+import 'package:m3u_tv/features/home/home_spotlight_hero.dart';
 import 'package:m3u_tv/features/player/resume_modal.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/navigation/app_router.dart';
 import 'package:m3u_tv/services/aiostreams_api_service.dart';
 import 'package:m3u_tv/services/aiostreams_favorites_service.dart';
 import 'package:m3u_tv/services/domain_models.dart';
+import 'package:m3u_tv/services/view_settings_service.dart';
 import 'package:m3u_tv/services/xtream_service.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/app_icons.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/app_modal.dart';
@@ -40,8 +44,12 @@ String _catalogDisplayTitle(AppLocalizations l, AIOStreamsCatalog catalog) {
 IconData _catalogTypeIcon(AIOStreamsCatalog catalog) =>
     catalog.type == 'series' ? Icons.tv : Icons.movie;
 
-/// Full-screen catalog browser for a single AIOStreams catalog.
-/// Supports lazy pagination and optional text search.
+/// Full-screen "View All" browser for a single AIOStreams catalog, opened
+/// from the View All card at the end of its row on the AIOStreams tab.
+///
+/// Pages through the catalog with the Stremio `skip` extra (an item offset)
+/// as focus or scroll nears the end of the grid, or on the Load more button,
+/// and searches it when the catalog is searchable.
 class AIOStreamsCatalogScreen extends StatefulWidget {
   const AIOStreamsCatalogScreen({
     super.key,
@@ -49,6 +57,7 @@ class AIOStreamsCatalogScreen extends StatefulWidget {
     required this.catalog,
     required this.apiService,
     required this.onItemSelect,
+    this.favoritesService,
     this.onSidebarActivate,
   });
 
@@ -56,6 +65,7 @@ class AIOStreamsCatalogScreen extends StatefulWidget {
   final AIOStreamsCatalog catalog;
   final AIOStreamsApiService apiService;
   final void Function(AIOStreamsItem) onItemSelect;
+  final AIOStreamsFavoritesService? favoritesService;
   final VoidCallback? onSidebarActivate;
 
   @override
@@ -64,31 +74,52 @@ class AIOStreamsCatalogScreen extends StatefulWidget {
 }
 
 class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
-  static const int _pageSize = 20;
+  /// Focusing a card within this many of the last one fetches the next page,
+  /// so D-pad browsing rarely has to wait on the Load more button.
+  static const int _prefetchThreshold = 12;
 
   final List<AIOStreamsItem> _items = [];
+  final Set<String> _itemIds = {};
   final ScrollController _scrollController = ScrollController();
-  final TextEditingController _searchController = TextEditingController();
 
   bool _loading = false;
   bool _hasMore = true;
+
+  /// Offset of the next page, counted in items the addon has returned
+  /// (before de-duplication), since that is what `skip` pages by.
   int _skip = 0;
   String _search = '';
   Timer? _searchDebounce;
+
+  /// Bumped when the search changes so a page still in flight for the old
+  /// query is dropped instead of appended to the new results.
+  int _generation = 0;
+  Set<String> _favoriteIds = const {};
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    widget.favoritesService?.addListener(_onFavoritesChanged);
+    unawaited(_loadFavorites());
     unawaited(_loadPage());
   }
 
   @override
   void dispose() {
+    widget.favoritesService?.removeListener(_onFavoritesChanged);
     _scrollController.dispose();
-    _searchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
+  }
+
+  void _onFavoritesChanged() => unawaited(_loadFavorites());
+
+  Future<void> _loadFavorites() async {
+    final favorites = await widget.favoritesService?.all() ?? const [];
+    if (mounted) {
+      setState(() => _favoriteIds = favorites.map((f) => f.id).toSet());
+    }
   }
 
   void _onScroll() {
@@ -100,6 +131,7 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
 
   Future<void> _loadPage() async {
     if (_loading) return;
+    final generation = _generation;
     setState(() => _loading = true);
 
     final results = await widget.apiService.getCatalog(
@@ -110,14 +142,28 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
       search: _search.isEmpty ? null : _search,
     );
 
-    if (mounted) {
-      setState(() {
-        _items.addAll(results);
-        _skip += results.length;
-        _hasMore = results.length >= _pageSize;
-        _loading = false;
-      });
+    if (!mounted) return;
+    if (generation != _generation) {
+      // The search changed while this page was loading; start the new
+      // query's first page now that the old request is out of the way.
+      setState(() => _loading = false);
+      unawaited(_loadPage());
+      return;
     }
+
+    // A page that is empty or adds nothing new ends paging. Addon page
+    // sizes vary, so a short page alone isn't proof of the end, and a
+    // catalog that ignores `skip` would otherwise repeat its first page
+    // forever.
+    final newItems = results
+        .where((item) => _itemIds.add(item.id))
+        .toList(growable: false);
+    setState(() {
+      _items.addAll(newItems);
+      _skip += results.length;
+      _hasMore = newItems.isNotEmpty;
+      _loading = false;
+    });
   }
 
   Future<void> _loadMore() async {
@@ -131,7 +177,9 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
       if (mounted && query != _search) {
         setState(() {
           _search = query;
+          _generation++;
           _items.clear();
+          _itemIds.clear();
           _skip = 0;
           _hasMore = true;
         });
@@ -140,11 +188,18 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
     });
   }
 
+  void _onCardFocused(int index) {
+    if (index >= _items.length - _prefetchThreshold) {
+      unawaited(_loadMore());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scale = FontSizeScope.scaleOf(context);
+    final favoritesService = widget.favoritesService;
 
     return DpadRegion(
       horizontalEdge: DpadEdgeBehavior.stop,
@@ -171,7 +226,7 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
                           ),
                           onTap: () => Navigator.of(context).maybePop(),
                           child: IconButton(
-                            icon: Icon(
+                            icon: AppIcon(
                               AppIcons.back(context),
                               size: 24 * scale,
                             ),
@@ -191,19 +246,13 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
                     ),
                     if (widget.catalog.searchable) ...[
                       const SizedBox(height: 16),
-                      TextField(
-                        controller: _searchController,
-                        decoration: InputDecoration(
-                          hintText: l.aiostreamsSearchHint,
-                          prefixIcon: Icon(Icons.search, size: 24 * scale),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12 * scale,
-                            vertical: 16 * scale,
-                          ),
-                        ),
+                      // activateOnSelect: D-padding down to the grid passes
+                      // over this field, so it must not grab the keyboard
+                      // until Select is pressed on it.
+                      InlineMediaSearchField(
+                        query: _search,
+                        hintText: l.aiostreamsSearchHint,
+                        activateOnSelect: true,
                         onChanged: _onSearchChanged,
                       ),
                     ],
@@ -221,37 +270,52 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
                 padding: const EdgeInsets.symmetric(
                   horizontal: MediaBrowsingMetrics.contentPadding,
                 ),
-                // Poster grid sized to match the Movies / Series listing pages
-                // (see VodScreen / SeriesScreen): cards up to 220 wide at a
-                // 0.6 aspect ratio, rendered with the shared MediaPreviewCard.
-                sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    childCount: _items.length,
-                    (context, index) {
-                      final item = _items[index];
-                      return MediaPreviewCard(
-                        posterStyle: true,
-                        keepAlive: false,
-                        autofocus: index == 0,
-                        item: MediaPreviewItem(
-                          title: item.name,
-                          imageUrl: item.poster,
-                          subtitle: item.year ?? item.type,
-                          ratingLabel: formatRatingText(item.imdbRating),
-                          fallbackIcon: item.type == 'series'
-                              ? Icons.tv
-                              : Icons.movie,
-                          fallbackTitle: item.name,
-                          onTap: () => widget.onItemSelect(item),
-                        ),
-                      );
-                    },
-                  ),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 220,
-                    mainAxisSpacing: MediaBrowsingMetrics.itemGap,
-                    crossAxisSpacing: MediaBrowsingMetrics.itemGap,
-                    childAspectRatio: 0.6,
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) => SliverGrid(
+                    delegate: SliverChildBuilderDelegate(
+                      childCount: _items.length,
+                      (context, index) {
+                        final item = _items[index];
+                        return MediaPreviewCard(
+                          posterStyle: true,
+                          keepAlive: false,
+                          autofocus: index == 0,
+                          item: MediaPreviewItem(
+                            title: item.name,
+                            imageUrl: item.poster,
+                            subtitle: item.year ?? item.type,
+                            ratingLabel: formatRatingText(item.imdbRating),
+                            fallbackIcon: item.type == 'series'
+                                ? Icons.tv
+                                : Icons.movie,
+                            fallbackTitle: item.name,
+                            isFavorite: _favoriteIds.contains(item.id),
+                            onTap: () => widget.onItemSelect(item),
+                            onFocused: () => _onCardFocused(index),
+                            onLongTap: favoritesService == null
+                                ? null
+                                : () => unawaited(
+                                    favoritesService.toggle(
+                                      AIOStreamsFavoriteItem(
+                                        id: item.id,
+                                        type: item.type,
+                                        name: item.name,
+                                        integrationId: widget.integrationId,
+                                        poster: item.poster,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        );
+                      },
+                    ),
+                    gridDelegate: posterGridDelegate(
+                      context,
+                      constraints.crossAxisExtent,
+                      // Not following the display size, which would make far fewer columns
+                      // of them on a TV.
+                      displayScale: 1,
+                    ),
                   ),
                 ),
               ),
@@ -278,6 +342,13 @@ class _AIOStreamsCatalogScreenState extends State<AIOStreamsCatalogScreen> {
                   ),
                 ),
               ),
+            // The bottom nav is hidden on this page, so nothing else clears
+            // the system navigation bar.
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
+            ),
           ],
         ),
       ),
@@ -305,7 +376,7 @@ class _AIOStreamsSearchEntry extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(Icons.search, color: colorScheme.onSurfaceVariant),
+            AppIcon(Icons.search, color: colorScheme.onSurfaceVariant),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -333,11 +404,13 @@ class AIOStreamsHomeScreen extends StatefulWidget {
     required this.onItemSelect,
     required this.onPlay,
     required this.onSearchSelect,
+    this.onCatalogSelect,
     this.favoritesService,
     this.progressList = const [],
     this.onSidebarActivate,
     this.onSetWatchState,
     this.useSidebarLayout = false,
+    this.viewSettingsService,
   });
 
   final List<AIOStreamsIntegration> integrations;
@@ -345,6 +418,11 @@ class AIOStreamsHomeScreen extends StatefulWidget {
   final void Function(AIOStreamsItem, int integrationId) onItemSelect;
   final void Function(PlayerArgs) onPlay;
   final VoidCallback onSearchSelect;
+
+  /// Opens a catalog's full "View All" grid. Null hides the rows' View All
+  /// cards.
+  final void Function(AIOStreamsCatalog catalog, int integrationId)?
+  onCatalogSelect;
   final AIOStreamsFavoritesService? favoritesService;
   final List<Progress> progressList;
   final VoidCallback? onSidebarActivate;
@@ -359,12 +437,22 @@ class AIOStreamsHomeScreen extends StatefulWidget {
   /// Home screen's rows (see [MediaPreviewSection.useSidebarLayout]).
   final bool useSidebarLayout;
 
+  /// Source of the Home screen style. In the sidebar layout the Spotlight
+  /// style gives this tab the same hero as Home; null keeps the plain list.
+  final ViewSettingsService? viewSettingsService;
+
   @override
   State<AIOStreamsHomeScreen> createState() => _AIOStreamsHomeScreenState();
 }
 
 class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
+  final ScrollController _scrollController = ScrollController();
+  final HomeSpotlightController _spotlight = HomeSpotlightController();
+
+  /// Catalog metas already carry the art and plot, so nothing is fetched.
+  final HomeSpotlightEnricher _enricher = HomeSpotlightEnricher();
   List<AIOStreamsFavoriteItem> _favorites = const [];
+  late HomeScreenStyle _style;
 
   Set<String> get _favoriteIds => _favorites.map((f) => f.id).toSet();
 
@@ -377,6 +465,13 @@ class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
     super.initState();
     widget.favoritesService?.addListener(_onFavoritesChanged);
     unawaited(_loadFavorites());
+    _style =
+        widget.viewSettingsService?.homeScreenStyleCached ??
+        (widget.viewSettingsService == null
+            ? HomeScreenStyle.simplified
+            : HomeScreenStyle.rich);
+    widget.viewSettingsService?.addListener(_onViewSettingsChanged);
+    unawaited(_loadStyle());
   }
 
   @override
@@ -387,12 +482,33 @@ class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
       widget.favoritesService?.addListener(_onFavoritesChanged);
       unawaited(_loadFavorites());
     }
+    if (old.viewSettingsService != widget.viewSettingsService) {
+      old.viewSettingsService?.removeListener(_onViewSettingsChanged);
+      widget.viewSettingsService?.addListener(_onViewSettingsChanged);
+      unawaited(_loadStyle());
+    }
   }
 
   @override
   void dispose() {
     widget.favoritesService?.removeListener(_onFavoritesChanged);
+    widget.viewSettingsService?.removeListener(_onViewSettingsChanged);
+    _scrollController.dispose();
+    _spotlight.dispose();
     super.dispose();
+  }
+
+  void _onViewSettingsChanged() => unawaited(_loadStyle());
+
+  Future<void> _loadStyle() async {
+    final service = widget.viewSettingsService;
+    if (service == null) return;
+    final style = await service.homeScreenStyle();
+    if (!mounted || style == _style) return;
+    // The rows remount under the new layout; without this the hero would
+    // describe whatever was focused before the switch until focus moves.
+    _spotlight.reset();
+    setState(() => _style = style);
   }
 
   void _onFavoritesChanged() => unawaited(_loadFavorites());
@@ -400,6 +516,31 @@ class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
   Future<void> _loadFavorites() async {
     final favs = await widget.favoritesService?.all() ?? const [];
     if (mounted) setState(() => _favorites = favs);
+  }
+
+  /// Focus entering the top row snaps the page all the way up so the search
+  /// entry above it is back in view. The focused card's own reveal scroll
+  /// starts in a post-frame callback and, coming down from search, would
+  /// nudge the page down first. A microtask after that frame runs once every
+  /// post-frame callback has, but before the reveal's first tick, so this
+  /// replaces the reveal before it moves anything. It must run even when the
+  /// page is already at the top: `animateTo` to the current offset becomes a
+  /// `jumpTo`, which is what cancels the pending reveal.
+  void _onTopRowFocusChange(bool hasFocus) {
+    if (!hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduleMicrotask(() {
+        if (!mounted || !_scrollController.hasClients) return;
+        final position = _scrollController.position;
+        unawaited(
+          position.animateTo(
+            position.minScrollExtent,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+          ),
+        );
+      });
+    });
   }
 
   Future<void> _playContinueWatching(
@@ -424,7 +565,7 @@ class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
       switch (chosen.action) {
         case ResumeAction.resume:
           startPosition = chosen.startPositionSeconds;
-        case ResumeAction.startOver:
+        case ResumeAction.startOver || ResumeAction.watchLive:
           startPosition = 0;
         case ResumeAction.clearProgress:
           await widget.onSetWatchState?.call(progress, watched: false);
@@ -528,6 +669,58 @@ class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
     final continueWatching = widget.progressList
         .where((p) => p.aioItemId != null && isContinueWatchingEligible(p))
         .toList(growable: false);
+    // The spotlight follows D-pad/mouse focus, so touch layouts always get
+    // the plain list.
+    final rich =
+        widget.useSidebarLayout &&
+        widget.viewSettingsService != null &&
+        _style == HomeScreenStyle.rich;
+    final spotlight = rich ? _spotlight : null;
+    final rows = _buildRows(context, l, continueWatching, spotlight);
+    final searchEntry = _hasSearchableCatalog
+        // Its own region: in the page's region, Down would find nothing
+        // there (each row is a nested region), so dpad would scroll the page
+        // most of a viewport looking for more before settling on the top row.
+        ? DpadRegion(
+            horizontalEdge: DpadEdgeBehavior.stop,
+            onEdge: (direction) {
+              if (direction == TraversalDirection.left) {
+                widget.onSidebarActivate?.call();
+              }
+            },
+            child: _AIOStreamsSearchEntry(
+              hintText: l.aiostreamsSearchHint,
+              onTap: widget.onSearchSelect,
+            ),
+          )
+        : null;
+
+    if (rich) {
+      return Scaffold(
+        body: DpadRegion(
+          horizontalEdge: DpadEdgeBehavior.stop,
+          onEdge: (direction) {
+            if (direction == TraversalDirection.left) {
+              widget.onSidebarActivate?.call();
+            }
+          },
+          child: RichHomeLayout(
+            controller: _spotlight,
+            enricher: _enricher,
+            rows: [
+              if (searchEntry != null)
+                Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: MediaBrowsingMetrics.pagePadding,
+                  ),
+                  child: searchEntry,
+                ),
+              ...rows,
+            ],
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       body: DpadRegion(
@@ -538,144 +731,181 @@ class _AIOStreamsHomeScreenState extends State<AIOStreamsHomeScreen> {
           }
         },
         child: ListView(
+          controller: _scrollController,
           padding: const EdgeInsets.all(MediaBrowsingMetrics.pagePadding),
           children: [
-            if (_hasSearchableCatalog) ...[
-              _AIOStreamsSearchEntry(
-                hintText: l.aiostreamsSearchHint,
-                onTap: widget.onSearchSelect,
-              ),
+            if (searchEntry != null) ...[
+              searchEntry,
               const SizedBox(height: MediaBrowsingMetrics.pagePadding),
             ],
-
-            // Continue Watching row (landscape style to match home screen)
-            if (continueWatching.isNotEmpty)
-              MediaPreviewSection(
-                title: l.aiostreamsContinueWatching,
-                titleIcon: Icons.history,
-                emptyLabel: '',
-                landscapeStyle: true,
-                useSidebarLayout: widget.useSidebarLayout,
-                items: continueWatching
-                    .map((p) {
-                      final fraction =
-                          (p.durationSeconds != null && p.durationSeconds! > 0)
-                          ? (p.positionSeconds / p.durationSeconds!).clamp(
-                              0.0,
-                              1.0,
-                            )
-                          : null;
-                      final isSeries =
-                          p.seasonNumber != null || p.episodeNumber != null;
-                      final itemId = p.aioItemId!;
-                      final integrationId = p.aioIntegrationId ?? 0;
-                      final seOverlay = p.seasonNumber != null
-                          ? 'S${p.seasonNumber}${p.episodeNumber != null ? ' E${p.episodeNumber}' : ''}'
-                          : null;
-                      return MediaPreviewItem(
-                        title: p.title ?? itemId,
-                        imageUrl: p.thumbnailUrl ?? p.backdropUrl,
-                        subtitle: p.episodeTitle,
-                        overlayLabel: seOverlay ?? p.year,
-                        fallbackIcon: isSeries ? Icons.tv : Icons.movie,
-                        fallbackTitle: p.title ?? itemId,
-                        progressFraction: p.upNext ? null : fraction,
-                        upNextLabel: p.upNext ? l.homeUpNext : null,
-                        isFavorite: _favoriteIds.contains(itemId),
-                        overlayBadges: <String>[
-                          ?formatRatingText(p.rating),
-                          if (p.runtime != null) p.runtime!,
-                        ],
-                        onTap: () => _playContinueWatching(
-                          context,
-                          progress: p,
-                          itemId: itemId,
-                          integrationId: integrationId,
-                          isSeries: isSeries,
-                        ),
-                        onLongTap: widget.favoritesService == null
-                            ? null
-                            : () => unawaited(
-                                widget.favoritesService!.toggle(
-                                  AIOStreamsFavoriteItem(
-                                    id: itemId,
-                                    type: isSeries ? 'series' : 'movie',
-                                    name: p.title ?? itemId,
-                                    integrationId: integrationId,
-                                    poster: p.thumbnailUrl,
-                                  ),
-                                ),
-                              ),
-                      );
-                    })
-                    .toList(growable: false),
-                onSidebarActivate: widget.onSidebarActivate,
-              ),
-
-            // My Favorites row
-            if (_favorites.isNotEmpty)
-              MediaPreviewSection(
-                title: l.aiostreamsMyFavorites,
-                emptyLabel: '',
-                posterStyle: true,
-                useSidebarLayout: widget.useSidebarLayout,
-                items: _favorites
-                    .map(
-                      (fav) => MediaPreviewItem(
-                        title: fav.name,
-                        imageUrl: fav.poster,
-                        subtitle: fav.type,
-                        fallbackIcon: fav.type == 'series'
-                            ? Icons.tv
-                            : Icons.movie,
-                        fallbackTitle: fav.name,
-                        isFavorite: true,
-                        onTap: () => widget.onItemSelect(
-                          AIOStreamsItem(
-                            id: fav.id,
-                            type: fav.type,
-                            name: fav.name,
-                            poster: fav.poster,
-                          ),
-                          fav.integrationId,
-                        ),
-                        onLongTap: widget.favoritesService == null
-                            ? null
-                            : () => unawaited(
-                                widget.favoritesService!.toggle(
-                                  AIOStreamsFavoriteItem(
-                                    id: fav.id,
-                                    type: fav.type,
-                                    name: fav.name,
-                                    integrationId: fav.integrationId,
-                                    poster: fav.poster,
-                                  ),
-                                ),
-                              ),
-                      ),
-                    )
-                    .toList(growable: false),
-                onSidebarActivate: widget.onSidebarActivate,
-              ),
-
-            // Catalog rows
-            for (final integration in widget.integrations)
-              for (final catalog in integration.catalogs)
-                AIOStreamsCatalogRow(
-                  catalog: catalog,
-                  integrationId: integration.id,
-                  apiService: widget.apiService,
-                  favoritesService: widget.favoritesService,
-                  favoriteIds: _favoriteIds,
-                  useSidebarLayout: widget.useSidebarLayout,
-                  onItemSelect: (item) =>
-                      widget.onItemSelect(item, integration.id),
-                  onSidebarActivate: widget.onSidebarActivate,
-                ),
+            for (final (index, row) in rows.indexed)
+              if (index == 0)
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: _onTopRowFocusChange,
+                  child: row,
+                )
+              else
+                row,
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _buildRows(
+    BuildContext context,
+    AppLocalizations l,
+    List<Progress> continueWatching,
+    HomeSpotlightController? spotlight,
+  ) {
+    return [
+      // Continue Watching row (landscape style to match home screen)
+      if (continueWatching.isNotEmpty)
+        MediaPreviewSection(
+          title: l.aiostreamsContinueWatching,
+          titleIcon: Icons.history,
+          emptyLabel: '',
+          landscapeStyle: true,
+          useSidebarLayout: widget.useSidebarLayout,
+          items: continueWatching
+              .map((p) {
+                final fraction =
+                    (p.durationSeconds != null && p.durationSeconds! > 0)
+                    ? (p.positionSeconds / p.durationSeconds!).clamp(
+                        0.0,
+                        1.0,
+                      )
+                    : null;
+                final isSeries =
+                    p.seasonNumber != null || p.episodeNumber != null;
+                final itemId = p.aioItemId!;
+                final integrationId = p.aioIntegrationId ?? 0;
+                final seOverlay = p.seasonNumber != null
+                    ? 'S${p.seasonNumber}${p.episodeNumber != null ? ' E${p.episodeNumber}' : ''}'
+                    : null;
+                return MediaPreviewItem(
+                  title: p.title ?? itemId,
+                  imageUrl: p.thumbnailUrl ?? p.backdropUrl,
+                  subtitle: p.episodeTitle,
+                  overlayLabel: seOverlay ?? p.year,
+                  fallbackIcon: isSeries ? Icons.tv : Icons.movie,
+                  fallbackTitle: p.title ?? itemId,
+                  progressFraction: p.upNext ? null : fraction,
+                  upNextLabel: p.upNext ? l.homeUpNext : null,
+                  isFavorite: _favoriteIds.contains(itemId),
+                  overlayBadges: <String>[
+                    ?formatRatingText(p.rating),
+                    if (p.runtime != null) p.runtime!,
+                  ],
+                  onTap: () => _playContinueWatching(
+                    context,
+                    progress: p,
+                    itemId: itemId,
+                    integrationId: integrationId,
+                    isSeries: isSeries,
+                  ),
+                  onFocused: spotlight == null
+                      ? null
+                      : () => spotlight.select(ProgressSpotlightTarget(p)),
+                  onHoverChanged: spotlight?.hoverHandler(
+                    ProgressSpotlightTarget(p),
+                  ),
+                  onLongTap: widget.favoritesService == null
+                      ? null
+                      : () => unawaited(
+                          widget.favoritesService!.toggle(
+                            AIOStreamsFavoriteItem(
+                              id: itemId,
+                              type: isSeries ? 'series' : 'movie',
+                              name: p.title ?? itemId,
+                              integrationId: integrationId,
+                              poster: p.thumbnailUrl,
+                            ),
+                          ),
+                        ),
+                );
+              })
+              .toList(growable: false),
+          onSidebarActivate: widget.onSidebarActivate,
+        ),
+
+      // My Favorites row
+      if (_favorites.isNotEmpty)
+        MediaPreviewSection(
+          title: l.aiostreamsMyFavorites,
+          emptyLabel: '',
+          posterStyle: true,
+          useSidebarLayout: widget.useSidebarLayout,
+          items: _favorites
+              .map((fav) {
+                final target = AioStreamsSpotlightTarget(
+                  AIOStreamsItem(
+                    id: fav.id,
+                    type: fav.type,
+                    name: fav.name,
+                    poster: fav.poster,
+                  ),
+                  integrationId: fav.integrationId,
+                );
+                return MediaPreviewItem(
+                  title: fav.name,
+                  imageUrl: fav.poster,
+                  subtitle: fav.type,
+                  fallbackIcon: fav.type == 'series' ? Icons.tv : Icons.movie,
+                  fallbackTitle: fav.name,
+                  isFavorite: true,
+                  onTap: () => widget.onItemSelect(
+                    AIOStreamsItem(
+                      id: fav.id,
+                      type: fav.type,
+                      name: fav.name,
+                      poster: fav.poster,
+                    ),
+                    fav.integrationId,
+                  ),
+                  onLongTap: widget.favoritesService == null
+                      ? null
+                      : () => unawaited(
+                          widget.favoritesService!.toggle(
+                            AIOStreamsFavoriteItem(
+                              id: fav.id,
+                              type: fav.type,
+                              name: fav.name,
+                              integrationId: fav.integrationId,
+                              poster: fav.poster,
+                            ),
+                          ),
+                        ),
+                  onFocused: spotlight == null
+                      ? null
+                      : () => spotlight.select(target),
+                  onHoverChanged: spotlight?.hoverHandler(target),
+                );
+              })
+              .toList(growable: false),
+          onSidebarActivate: widget.onSidebarActivate,
+        ),
+
+      // Catalog rows
+      for (final integration in widget.integrations)
+        for (final catalog in integration.catalogs)
+          AIOStreamsCatalogRow(
+            catalog: catalog,
+            integrationId: integration.id,
+            apiService: widget.apiService,
+            favoritesService: widget.favoritesService,
+            favoriteIds: _favoriteIds,
+            useSidebarLayout: widget.useSidebarLayout,
+            spotlight: spotlight,
+            onItemSelect: (item) => widget.onItemSelect(item, integration.id),
+            onViewAll: widget.onCatalogSelect == null
+                ? null
+                : () => widget.onCatalogSelect!(catalog, integration.id),
+            onSidebarActivate: widget.onSidebarActivate,
+          ),
+    ];
   }
 }
 
@@ -687,20 +917,29 @@ class AIOStreamsCatalogRow extends StatefulWidget {
     required this.integrationId,
     required this.apiService,
     required this.onItemSelect,
+    this.onViewAll,
     this.favoritesService,
     this.favoriteIds = const {},
     this.onSidebarActivate,
     this.useSidebarLayout = false,
+    this.spotlight,
   });
 
   final AIOStreamsCatalog catalog;
   final int integrationId;
   final AIOStreamsApiService apiService;
   final void Function(AIOStreamsItem) onItemSelect;
+
+  /// Opens the catalog's full grid from a View All card after the row's
+  /// items, since the row itself only previews the first page.
+  final VoidCallback? onViewAll;
   final AIOStreamsFavoritesService? favoritesService;
   final Set<String> favoriteIds;
   final VoidCallback? onSidebarActivate;
   final bool useSidebarLayout;
+
+  /// The tab's spotlight in its rich layout; null in the plain list.
+  final HomeSpotlightController? spotlight;
 
   @override
   State<AIOStreamsCatalogRow> createState() => _AIOStreamsCatalogRowState();
@@ -721,14 +960,39 @@ class _AIOStreamsCatalogRowState extends State<AIOStreamsCatalogRow> {
       future: _future,
       builder: (context, snapshot) {
         final items = snapshot.data ?? const [];
+        final onViewAll = widget.onViewAll;
+        final spotlight = widget.spotlight;
+        final title = _catalogDisplayTitle(l, widget.catalog);
+        final viewAllTarget = StaticSpotlightTarget(
+          id:
+              'aio-view-all-${widget.integrationId}-${widget.catalog.type}'
+              '-${widget.catalog.id}',
+          title: title,
+          description: l.homeBrowseCategory(title),
+          kicker: l.homeViewAll,
+          icon: _catalogTypeIcon(widget.catalog),
+          artworkUrls: [for (final item in items) ?item.poster],
+        );
         return MediaPreviewSection(
-          title: _catalogDisplayTitle(l, widget.catalog),
+          title: title,
           titleIcon: _catalogTypeIcon(widget.catalog),
           emptyLabel: AppLocalizations.of(context).aiostrreamsCatalogEmpty,
           posterStyle: true,
           isLoading: snapshot.connectionState == ConnectionState.waiting,
           useSidebarLayout: widget.useSidebarLayout,
+          viewAll: onViewAll == null || items.isEmpty
+              ? null
+              : MediaPreviewItem(
+                  title: l.homeViewAll,
+                  fallbackIcon: Icons.arrow_forward,
+                  onTap: onViewAll,
+                  onFocused: spotlight == null
+                      ? null
+                      : () => spotlight.select(viewAllTarget),
+                  onHoverChanged: spotlight?.hoverHandler(viewAllTarget),
+                ),
           items: items
+              .take(MediaPreviewSection.maxVisibleItems)
               .map(
                 (item) => MediaPreviewItem(
                   title: item.name,
@@ -738,6 +1002,20 @@ class _AIOStreamsCatalogRowState extends State<AIOStreamsCatalogRow> {
                   fallbackTitle: item.name,
                   isFavorite: widget.favoriteIds.contains(item.id),
                   onTap: () => widget.onItemSelect(item),
+                  onFocused: spotlight == null
+                      ? null
+                      : () => spotlight.select(
+                          AioStreamsSpotlightTarget(
+                            item,
+                            integrationId: widget.integrationId,
+                          ),
+                        ),
+                  onHoverChanged: spotlight?.hoverHandler(
+                    AioStreamsSpotlightTarget(
+                      item,
+                      integrationId: widget.integrationId,
+                    ),
+                  ),
                   onLongTap: widget.favoritesService == null
                       ? null
                       : () => unawaited(

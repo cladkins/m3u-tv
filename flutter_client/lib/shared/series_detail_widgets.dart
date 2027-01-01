@@ -8,6 +8,7 @@ import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/shared/app_alert_dialog.dart';
 import 'package:m3u_tv/shared/app_button.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/app_modal.dart';
 import 'package:m3u_tv/shared/backdrop_detail_hero.dart';
 import 'package:m3u_tv/shared/cast_member_row.dart';
@@ -23,6 +24,7 @@ import 'package:m3u_tv/shared/item_detail_scaffold.dart'
     show detailAppBarHeight;
 import 'package:m3u_tv/shared/media_browsing_widgets.dart';
 import 'package:m3u_tv/shared/poster_strip.dart';
+import 'package:m3u_tv/shared/touch_input_scope.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shared building blocks for the series-style detail screens (Xtream Series
@@ -65,13 +67,45 @@ Future<bool?> confirmMarkWatched(
   required String title,
   required String message,
   bool? presetWatched,
-}) {
-  return showAppDialog<bool>(
+}) async {
+  final action = await showAppDialog<EpisodeAction>(
     context: context,
     builder: (context) => _ConfirmMarkDialog(
       title: title,
       message: message,
       presetWatched: presetWatched,
+    ),
+  );
+  return switch (action) {
+    EpisodeAction.markWatched => true,
+    EpisodeAction.markUnwatched => false,
+    _ => null,
+  };
+}
+
+/// What an episode's long-press dialog chose.
+enum EpisodeAction { markWatched, markUnwatched, deleteRecording }
+
+/// The episode long-press dialog: the mark-watched toggle ([presetWatched]
+/// picks which), unless [offerMark] is off, plus "Delete recording" when
+/// [offerDelete] is set (an episode the viewer recorded). Null when
+/// dismissed.
+Future<EpisodeAction?> confirmEpisodeAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required bool presetWatched,
+  bool offerMark = true,
+  bool offerDelete = false,
+}) {
+  return showAppDialog<EpisodeAction>(
+    context: context,
+    builder: (context) => _ConfirmMarkDialog(
+      title: title,
+      message: message,
+      presetWatched: presetWatched,
+      offerMark: offerMark,
+      offerDelete: offerDelete,
     ),
   );
 }
@@ -81,11 +115,15 @@ class _ConfirmMarkDialog extends StatefulWidget {
     required this.title,
     required this.message,
     this.presetWatched,
+    this.offerMark = true,
+    this.offerDelete = false,
   });
 
   final String title;
   final String message;
   final bool? presetWatched;
+  final bool offerMark;
+  final bool offerDelete;
 
   @override
   State<_ConfirmMarkDialog> createState() => _ConfirmMarkDialogState();
@@ -113,7 +151,7 @@ class _ConfirmMarkDialogState extends State<_ConfirmMarkDialog> {
     super.dispose();
   }
 
-  void _pop(bool? result) {
+  void _pop(EpisodeAction? result) {
     if (!_armed) return;
     Navigator.of(context).pop(result);
   }
@@ -122,27 +160,39 @@ class _ConfirmMarkDialogState extends State<_ConfirmMarkDialog> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final preset = widget.presetWatched;
+    final offerMark = widget.offerMark;
     return AppAlertDialog(
       title: widget.title,
       message: widget.message,
       memoryKey: 'series/mark-watched-dialog-actions',
       actions: [
-        AppDialogAction(label: l.cancel, onPressed: () => _pop(null)),
-        if (preset != true)
+        // With nothing to mark, the safe choice takes focus, not the delete.
+        AppDialogAction(
+          label: l.cancel,
+          autofocus: !offerMark,
+          onPressed: () => _pop(null),
+        ),
+        if (widget.offerDelete)
+          AppDialogAction(
+            label: l.dvrDeleteConfirm,
+            variant: AppButtonVariant.destructive,
+            onPressed: () => _pop(EpisodeAction.deleteRecording),
+          ),
+        if (offerMark && preset != true)
           AppDialogAction(
             label: l.seriesMarkUnwatched,
             variant: preset == false
                 ? AppButtonVariant.primary
                 : AppButtonVariant.tonal,
             autofocus: preset == false,
-            onPressed: () => _pop(false),
+            onPressed: () => _pop(EpisodeAction.markUnwatched),
           ),
-        if (preset != false)
+        if (offerMark && preset != false)
           AppDialogAction(
             label: l.seriesMarkWatched,
             variant: AppButtonVariant.primary,
             autofocus: true,
-            onPressed: () => _pop(true),
+            onPressed: () => _pop(EpisodeAction.markWatched),
           ),
       ],
     );
@@ -436,7 +486,7 @@ class SeasonPicker extends StatelessWidget {
               if (selected)
                 Padding(
                   padding: const EdgeInsets.only(left: 12, top: 2),
-                  child: Icon(
+                  child: AppIcon(
                     Icons.check,
                     size: 22 * scale,
                     color: scheme.primary,
@@ -479,6 +529,7 @@ class EpisodeStrip extends StatefulWidget {
     this.autofocusFirst = true,
     this.horizontal = true,
     this.progressResolver,
+    this.onDeleteRecording,
   });
 
   final List<Episode> episodes;
@@ -495,6 +546,10 @@ class EpisodeStrip extends StatefulWidget {
   final double cardWidth;
   final bool canMarkWatched;
   final bool autofocusFirst;
+
+  /// Deletes the DVR recording an episode came from. Offered in the
+  /// long-press dialog of episodes that carry a `dvrUuid`; null hides it.
+  final void Function(Episode episode)? onDeleteRecording;
 
   /// Horizontal thumbnail strip (TV/desktop) vs. a vertical list (phone).
   final bool horizontal;
@@ -613,7 +668,9 @@ class EpisodeStripState extends State<EpisodeStrip>
         event,
         isActive: () => mounted,
         onTap: _selectFocused,
-        onLongPress: widget.canMarkWatched ? _longSelectFocused : null,
+        onLongPress: widget.canMarkWatched || widget.onDeleteRecording != null
+            ? _longSelectFocused
+            : null,
       );
     }
     final isDown = event is KeyDownEvent || event is KeyRepeatEvent;
@@ -710,17 +767,35 @@ class EpisodeStripState extends State<EpisodeStrip>
     );
   }
 
+  bool _canDelete(Episode episode) =>
+      widget.onDeleteRecording != null && episode.dvrUuid != null;
+
+  bool _hasLongPress(Episode episode) =>
+      widget.canMarkWatched || _canDelete(episode);
+
   Future<void> _confirmEpisode(
     Episode episode, {
     required bool watched,
   }) async {
-    final choice = await confirmMarkWatched(
+    if (!_hasLongPress(episode)) return;
+    final choice = await confirmEpisodeAction(
       context,
       title: 'S${episode.seasonNumber}E${episode.episodeNumber}',
       message: episode.title,
       presetWatched: watched,
+      offerMark: widget.canMarkWatched,
+      offerDelete: _canDelete(episode),
     );
-    if (choice != null) widget.onMarkEpisode(episode, watched: choice);
+    switch (choice) {
+      case EpisodeAction.markWatched:
+        widget.onMarkEpisode(episode, watched: true);
+      case EpisodeAction.markUnwatched:
+        widget.onMarkEpisode(episode, watched: false);
+      case EpisodeAction.deleteRecording:
+        widget.onDeleteRecording?.call(episode);
+      case null:
+        break;
+    }
   }
 
   Widget _card(BuildContext context, int index) {
@@ -751,7 +826,7 @@ class EpisodeStripState extends State<EpisodeStrip>
       focused: widget.horizontal && _hasFocus && index == _focusedIndex,
       autofocus: !widget.horizontal && widget.autofocusFirst && index == 0,
       onTap: () => widget.onEpisodeSelected(episode),
-      onLongTap: widget.canMarkWatched
+      onLongTap: _hasLongPress(episode)
           ? () => unawaited(_confirmEpisode(episode, watched: !completed))
           : null,
     );
@@ -892,7 +967,7 @@ class EpisodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final runtime = episode.duration;
+    final runtime = formatRuntimeText(episode.duration);
 
     if (!horizontal) {
       return _buildVertical(context, theme, colorScheme, runtime);
@@ -962,7 +1037,7 @@ class EpisodeCard extends StatelessWidget {
                       right: 6 * FontSizeScope.scaleOf(context),
                       child: _pill(
                         context,
-                        Icon(
+                        AppIcon(
                           Icons.check,
                           size: 13 * FontSizeScope.scaleOf(context),
                           color: Colors.white,
@@ -992,6 +1067,11 @@ class EpisodeCard extends StatelessWidget {
                               context,
                               'S${episode.seasonNumber}E${episode.episodeNumber}',
                             ),
+                            if (episode.isDvrRecording)
+                              _pillText(
+                                context,
+                                AppLocalizations.of(context).detailDvrBadge,
+                              ),
                             if (episode.rating != null)
                               _pillText(
                                 context,
@@ -1073,6 +1153,7 @@ class EpisodeCard extends StatelessWidget {
     const thumbHeight = thumbWidth * 9 / 16;
     final metaParts = <String>[
       'S${episode.seasonNumber}E${episode.episodeNumber}',
+      if (episode.isDvrRecording) AppLocalizations.of(context).detailDvrBadge,
       if (episode.rating != null) formatRating(episode.rating!),
       if (runtime != null && runtime.isNotEmpty) runtime,
     ];
@@ -1111,7 +1192,7 @@ class EpisodeCard extends StatelessWidget {
                         right: 4 * FontSizeScope.scaleOf(context),
                         child: _pill(
                           context,
-                          Icon(
+                          AppIcon(
                             Icons.check,
                             size: 12 * FontSizeScope.scaleOf(context),
                             color: Colors.white,
@@ -1359,8 +1440,11 @@ class RowScrollRegionState extends State<RowScrollRegion> {
     // vertical offset can only move via our own reveal()/navigateVertical()
     // calls - nothing ambient left to fight the rails' own horizontal
     // centering, which is what caused the scroll-drift jank previously.
-    // Desktop mouse/trackpad keeps default physics for ambient wheel-scroll.
-    final physics = isDesktopPlatform(context)
+    // Desktop mouse/trackpad keeps default physics for ambient wheel-scroll,
+    // and touch devices (tablets, an unfolded iPhone Duo - anything wide
+    // enough for this layout) need it to scroll at all.
+    final physics =
+        isDesktopPlatform(context) || TouchInputScope.isTouchOf(context)
         ? null
         : const NeverScrollableScrollPhysics();
     return SingleChildScrollView(
@@ -1618,6 +1702,7 @@ class SeriesDetailBody extends StatelessWidget {
     this.dominantColor,
     this.compactBreakpoint = 700,
     this.scrollController,
+    this.onDeleteRecording,
   });
 
   final String seriesName;
@@ -1691,6 +1776,9 @@ class SeriesDetailBody extends StatelessWidget {
   final void Function(Episode episode, {double? startPosition})
   onEpisodeSelected;
   final void Function(Episode episode, {required bool watched}) onMarkEpisode;
+
+  /// See [EpisodeStrip.onDeleteRecording].
+  final void Function(Episode episode)? onDeleteRecording;
   final void Function(List<Episode> episodes, {required bool watched})
   onMarkSeason;
 
@@ -1821,6 +1909,7 @@ class SeriesDetailBody extends StatelessWidget {
         horizontal: !compact,
         onEpisodeSelected: onEpisodeSelected,
         onMarkEpisode: onMarkEpisode,
+        onDeleteRecording: onDeleteRecording,
       );
       episodeSection = compact
           ? strip

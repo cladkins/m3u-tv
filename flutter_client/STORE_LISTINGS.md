@@ -2,18 +2,22 @@
 
 Source of truth for the copy pasted into App Store Connect, Google Play Console and Microsoft Partner Center. Update this file first, then copy into the stores, so the listings never live only in a store dashboard again.
 
-Last reviewed against: **v1.3.0** (2026-11-10). Store artwork is generated separately by `scripts/generate-store-assets.sh` (headers and banners) and `scripts/generate-screenshots.sh` (screenshots).
+Last reviewed against: **v1.5.0** (2026-12-24). Store artwork is generated separately by `scripts/generate-store-assets.sh` (headers and banners) and `scripts/generate-screenshots.sh` (screenshots).
 
 ## Rules for every listing
 
 - **No em or en dashes.** Use a plain hyphen, a colon or a comma.
 - **Every listing says the app has no content.** Both Apple and Google reject "IPTV player" apps that look like they supply streams. Keep the "does not include any channels or content" line in every description.
-- **Apple only:**
-  - Never mention **AIOStreams** (Apple reviewers use it as a rejection keyword).
-  - Never mention other platforms (Android, Google TV, Windows, Linux). Guideline 2.3.10 forbids it, and the old copy did it.
+- **Apple and Google Play:**
+  - Never mention **AIOStreams** (Apple reviewers use it as a rejection keyword, and it reads as an add-on aggregator to Google's IP policy checks).
+  - Never mention other platforms. Apple guideline 2.3.10 forbids it, and on Google Play it only adds noise.
   - Say "Xtream API", never "Xtream Codes" (the name of a service that was shut down for piracy).
+  - Screenshots, previews and header art come only from the demo server (Blender open movies, public-domain films, generated test channels). Never real studio posters, network logos or provider channel names. Apple rejected v1.2.3 under 5.2.1 for exactly this, and on Google Play it is the main signal for IP policy takedowns of "IPTV" apps.
+- **Google Play only:**
+  - Lead with "self-hosted media server", not IPTV. Leave "IPTV" and "Xtream" out of the short and full descriptions entirely: Google Play has been removing IPTV players and suspending developer accounts, and keyword matches are how they get flagged.
+  - Release notes follow the same rules.
+- **Apple only:**
   - Leave "IPTV" and "Xtream" out of the keywords field. Both are fine in context in the description.
-  - Screenshots, previews and header art come only from the demo server (Blender open movies, public-domain films, generated test channels): the `tvos*`, `ios*`, `ipados*` and `macos*` sets in `screenshots/app-screenshots/`. Never real studio posters, network logos or provider channel names. Apple rejected v1.2.3 under 5.2.1 for exactly this.
   - The Support URL must be a real support page, not an issue tracker (rejected under 1.5).
 - **Trakt:** the app syncs **watch history** only. Don't claim watchlist or collection sync.
 - **CarPlay and Android Auto:** write them exactly so (Apple's and Google's names), and keep each to its own store: CarPlay only in the iOS listing and Apple notes, Android Auto only on Google Play.
@@ -69,7 +73,7 @@ Self-hosted live TV and movies
 #### Promotional text (170)
 
 ```
-New: settings and Home layouts set up from your server, SIMKL sync, online subtitles, and audio and subtitle sync. Your server, built for the big screen.
+New: parental controls with a PIN, subtitle styling with a live preview, and live scores over the game you're watching. Your server, on the big screen.
 ```
 
 #### Keywords (100)
@@ -90,6 +94,7 @@ HOME
 • Optional Spotlight home: a full-screen hero with artwork and title logos above your rows.
 • Favorites and quick rows for Live TV, movies and series. Choose which screen the app opens on.
 • Reorder the nav and Home rows, and hide the sections you don't use.
+• Six color themes, each with its own icon style.
 
 LIVE TV AND GUIDE
 • A multi-day timeline guide built for the Siri Remote, with an optional live preview player.
@@ -99,11 +104,13 @@ LIVE TV AND GUIDE
 • Multiview: watch several channels at once.
 • Pause live TV, and pick back up at the live point after a longer break.
 • Custom channel sorting, favorites-first ordering and grid or list layouts.
+• Optionally change channel with Up and Down on the Siri Remote.
 
 SPORTS
 • See each day's games with live scores, for the leagues your server is set up for.
 • Find which of your own channels is showing a game, and start it in one press.
 • Game details with the score by period, key moments and team stats.
+• Live scores in the player while a game is on.
 • Follow your teams, with My Teams and a Sports row on Home.
 • Needs M3U Editor 0.14.1 or later with Sports turned on.
 
@@ -112,9 +119,10 @@ DVR
 • Watch, cancel and delete recordings, and see storage usage at a glance.
 • Your whole recordings library, with status filters and sorting.
 • Automatic commercial skipping on recordings that support it.
+• Watch recordings while they're still recording, and resume any recording (M3U Editor 0.14.7+).
 
 MOVIES AND SERIES
-• Detail pages with cast, filmographies, trailers, ratings and related titles.
+• Detail pages with cast, filmographies, trailers, ratings and related titles, and a Favorite button.
 • A season and episode browser with Up Next, plus an episode picker right in the player.
 • Artwork while movies and episodes load.
 • Skip Intro and Skip Credits prompts powered by TheIntroDB (optional).
@@ -122,19 +130,21 @@ MOVIES AND SERIES
 • Request new movies and shows through your server, and pick which service handles it when there's more than one.
 
 SEARCH
-• One search across channels, guide listings, movies and series.
+• One search across channels, guide listings, movies, series and recordings.
 
 PLAYBACK
 • Native mpv playback with an automatic AVKit fallback.
+• A floating player: keep watching in a corner window while you browse, and bring it back full screen from the sidebar.
 • Audio and subtitle track selection, plus multichannel audio.
 • Audio and subtitle sync, saved for each channel, movie or series.
-• Search for subtitles online for movies and episodes.
+• Search for subtitles online, and style them with a live preview.
 • A built-in Logs and Diagnostics screen for troubleshooting.
 
 MADE FOR YOUR HOUSEHOLD
 • Multiple viewers, each with their own history and favorites.
+• Parental controls: hide chosen categories behind a PIN.
 • Keep several playlists on one device, from one server or more, each with its own favorites and guide.
-• Trakt and SIMKL watch history sync, from the device or from your server.
+• Trakt, SIMKL and MDBList watch history sync, from the device or from your server.
 • Settings and Home layouts your server can set up for every device, as defaults or locked.
 • Quick setup: pair your Apple TV by scanning a QR code with your phone, and add several playlists in one go.
 • Adjustable display scale, remote button mapping and navigation sounds.
@@ -170,6 +180,7 @@ OPTIONAL THIRD-PARTY SERVICES
 These are contacted only when you use the related feature:
 • Trakt (trakt.tv): if you connect a Trakt account, your watch history is synced with Trakt. Access tokens are stored in the Keychain, and you can disconnect at any time in Settings. Trakt privacy policy: trakt.tv/privacy
 • SIMKL (simkl.com): if you connect a SIMKL account, your watch history is synced with SIMKL. Access tokens are stored in the Keychain, and you can disconnect at any time in Settings. SIMKL privacy policy: simkl.com/privacy
+• MDBList (mdblist.com): if you connect an MDBList account, your watch history is synced with MDBList. Access tokens are stored in the Keychain, and you can disconnect at any time in Settings. MDBList privacy policy: mdblist.com/privacy
 • TheIntroDB (theintrodb.org): when Skip Intro and Skip Credits are enabled, the app sends the public TMDB or IMDb ID, season and episode number of what you are watching to look up intro and credits timestamps. No personal information is sent. You can turn this off in Settings.
 • OpenSubtitles (through its public Stremio add-on, opensubtitles-v3.strem.io): when you choose Search online in the player's subtitle menu, the app sends the public IMDb ID, season and episode number of what you are watching to find subtitles. No personal information is sent. You can turn this off, or choose another subtitle source, in Settings.
 • GitHub (github.com): the app reads M3U TV's public release information from GitHub to show release notes and tell you when a new version is out. Nothing about you is sent beyond what any web request includes.
@@ -178,7 +189,7 @@ Artwork and metadata are provided by your own server, which may source them from
 
 DATA RETENTION AND CONTROL
 
-Log out, disconnect Trakt or SIMKL, or delete the app to remove all data stored on your Apple TV. Data on your own server, such as watch history, registered devices and uploaded logs, is controlled by that server's administrator and can be deleted there.
+Log out, disconnect Trakt, SIMKL or MDBList, or delete the app to remove all data stored on your Apple TV. Data on your own server, such as watch history, registered devices and uploaded logs, is controlled by that server's administrator and can be deleted there.
 
 CHILDREN
 
@@ -194,7 +205,7 @@ Changes to this policy are reflected in the "Last updated" date. The full policy
 #### Promotional text (170)
 
 ```
-New: CarPlay, Picture in Picture and background audio with Lock Screen controls, plus online subtitles and audio sync. Your own server, on iPhone and iPad.
+New: parental controls with a PIN, subtitle styling with a live preview, and live scores over the game you're watching, plus CarPlay. Your own server, on the go.
 ```
 
 #### Keywords (100)
@@ -212,9 +223,10 @@ M3U TV does not include any channels, playlists or content. You need your own M3
 
 HOME
 • Continue Watching with Up Next episodes, so you can pick up right where you left off.
-• Optional Spotlight home: a full-screen hero with artwork and title logos above your rows.
+• Optional spotlight carousel at the top of Home.
 • Favorites and quick rows for Live TV, movies and series. Choose which screen the app opens on.
 • Reorder the nav and Home rows, and hide the sections you don't use.
+• Six color themes, each with its own icon style.
 
 LIVE TV AND GUIDE
 • A multi-day timeline guide with an optional live preview player.
@@ -229,6 +241,7 @@ SPORTS
 • See each day's games with live scores, for the leagues your server is set up for.
 • Find which of your own channels is showing a game, and start it in one tap.
 • Game details with the score by period, key moments and team stats.
+• Live scores in the player while a game is on.
 • Follow your teams, with My Teams and a Sports row on Home.
 • Needs M3U Editor 0.14.1 or later with Sports turned on.
 
@@ -237,35 +250,37 @@ DVR
 • Watch, cancel and delete recordings, and see storage usage at a glance.
 • Your whole recordings library, with status filters and sorting.
 • Automatic commercial skipping on recordings that support it.
+• Watch recordings while they're still recording, and resume any recording (M3U Editor 0.14.7+).
 
 MOVIES AND SERIES
-• Detail pages with cast, filmographies, trailers, ratings and related titles.
+• Detail pages with cast, filmographies, trailers, ratings and related titles, and a Favorite button.
 • A season and episode browser with Up Next, plus an episode picker right in the player.
 • Artwork while movies and episodes load.
 • Skip Intro and Skip Credits prompts powered by TheIntroDB (optional).
 • Sort by recently added, recently updated, title and more.
-• Request new movies and shows through your server, and pick which service handles it when there's more than one.
+• Request new movies and shows through your server, from the service you choose.
 
 SEARCH
-• One search across channels, guide listings, movies and series.
+• One search across channels, guide listings, movies, series and recordings.
 
 PLAYBACK
 • Native mpv playback with an automatic AVKit fallback.
 • Audio and subtitle track selection, plus multichannel audio on iPhone and iPad.
-• Picture in Picture, and background audio: keep listening after leaving the app or locking your device, with playback controls on the Lock Screen and in Control Center.
+• Picture in Picture, and background audio with Lock Screen and Control Center controls.
 • Audio and subtitle sync, saved for each channel, movie or series.
-• Search for subtitles online for movies and episodes.
+• Search for subtitles online, and style them with a live preview.
 • A built-in Logs and Diagnostics screen for troubleshooting.
 
 CARPLAY
 • Listen to your favorite channels and Live TV categories from your car's screen.
-• Pick a channel in the car with your iPhone locked, then open the app and it carries on playing there.
+• Start a channel in the car with your iPhone locked, and it carries on in the app.
 • Now Playing shows the channel's logo and what's on, with next and previous channel.
 
 MADE FOR YOUR HOUSEHOLD
 • Multiple viewers, each with their own history and favorites.
+• Parental controls: hide chosen categories behind a PIN.
 • Keep several playlists on one device, from one server or more, each with its own favorites and guide.
-• Trakt and SIMKL watch history sync, from the device or from your server.
+• Trakt, SIMKL and MDBList watch history sync, from the device or from your server.
 • Settings and Home layouts your server can set up for every device, as defaults or locked.
 • A notification center for alerts from your server, with per-channel subscriptions.
 • Adjustable display scale.
@@ -302,6 +317,7 @@ HOME
 • Optional Spotlight home: a full-screen hero with artwork and title logos above your rows.
 • Favorites and quick rows for Live TV, movies and series. Choose which screen the app opens on.
 • Reorder the nav and Home rows, and hide the sections you don't use.
+• Six color themes, each with its own icon style.
 
 LIVE TV AND GUIDE
 • A multi-day timeline guide with arrow-key navigation and an optional live preview player.
@@ -311,11 +327,13 @@ LIVE TV AND GUIDE
 • Multiview: watch several channels at once.
 • Pause live TV, and pick back up at the live point after a longer break.
 • Custom channel sorting, favorites-first ordering and grid or list layouts.
+• Optionally change channel with the Up and Down arrow keys.
 
 SPORTS
 • See each day's games with live scores, for the leagues your server is set up for.
 • Find which of your own channels is showing a game, and start it in one click.
 • Game details with the score by period, key moments and team stats.
+• Live scores in the player while a game is on.
 • Follow your teams, with My Teams and a Sports row on Home.
 • Needs M3U Editor 0.14.1 or later with Sports turned on.
 
@@ -324,9 +342,10 @@ DVR
 • Watch, cancel and delete recordings, and see storage usage at a glance.
 • Your whole recordings library, with status filters and sorting.
 • Automatic commercial skipping on recordings that support it.
+• Watch recordings while they're still recording, and resume any recording (M3U Editor 0.14.7+).
 
 MOVIES AND SERIES
-• Detail pages with cast, filmographies, trailers, ratings and related titles.
+• Detail pages with cast, filmographies, trailers, ratings and related titles, and a Favorite button.
 • A season and episode browser with Up Next, plus an episode picker right in the player.
 • Artwork while movies and episodes load.
 • Skip Intro and Skip Credits prompts powered by TheIntroDB (optional).
@@ -334,20 +353,23 @@ MOVIES AND SERIES
 • Request new movies and shows through your server, and pick which service handles it when there's more than one.
 
 SEARCH
-• One search across channels, guide listings, movies and series.
+• One search across channels, guide listings, movies, series and recordings.
 
 PLAYBACK
 • Native mpv playback that handles a wide range of formats and codecs.
 • Audio and subtitle track selection, plus multichannel audio.
 • Full screen with F11, and volume control in the player.
+• A floating player: keep watching in a corner window while you browse.
 • Audio and subtitle sync, saved for each channel, movie or series.
-• Search for subtitles online for movies and episodes.
+• Search for subtitles online, and style them with a live preview.
+• Surround sound over HDMI, with Dolby Digital and DTS passthrough.
 • A built-in Logs and Diagnostics screen for troubleshooting.
 
 MADE FOR YOUR HOUSEHOLD
 • Multiple viewers, each with their own history and favorites.
+• Parental controls: hide chosen categories behind a PIN.
 • Keep several playlists on one device, from one server or more, each with its own favorites and guide.
-• Trakt and SIMKL watch history sync, from the device or from your server.
+• Trakt, SIMKL and MDBList watch history sync, from the device or from your server.
 • Settings and Home layouts your server can set up for every device, as defaults or locked.
 • Adjustable display scale and navigation sounds.
 
@@ -368,79 +390,78 @@ M3U TV
 ### Short description (80)
 
 ```
-Self-hosted Live TV, guide, DVR, VOD and AIOStreams client for M3U Editor
+Live TV, guide, DVR, movies and series from your own self-hosted media server
 ```
 
 ### Full description (4000)
 
 ```
-M3U TV is the Android TV, Google TV and Android app for M3U Editor, the open-source, self-hosted platform for managing your IPTV playlists, guides and media. Connect it to your own M3U Editor server and your live channels, movies, series and AIOStreams catalogs come together in one fast, D-pad first interface, with full touch support on phones and tablets.
+M3U TV is the Android TV, Google TV and Android app for M3U Editor, the open-source, self-hosted media server. Connect it to your own M3U Editor server and your live channels, recordings, movies and series come together in one fast interface built for the remote, with full touch support on phones and tablets.
 
 M3U TV does not include any channels, playlists or content. You need your own M3U Editor server and your own lawful sources.
 
 HOME
 • Continue Watching with Up Next episodes, so you can pick up right where you left off.
-• Optional Spotlight home: a full-screen hero with artwork and title logos above your rows.
-• Favorites and quick rows, a choice of start screen, and a nav and Home you can reorder or trim.
+• Optional Spotlight home: a full-screen hero above your rows, or a carousel on phones and tablets.
+• Favorites and quick rows for Live TV, movies and series. Choose which screen the app opens on.
+• Reorder the nav and Home rows, and hide the sections you don't use.
+• Six color themes, each with its own icon style.
+
+ANDROID TV HOME SCREEN
+• Continue Watching, On Now and today's games as rows on your home screen, kept up to date while the app is closed.
 
 LIVE TV AND GUIDE
-• A multi-day timeline guide built for D-pad remotes, with a live preview that carries into full screen.
+• A multi-day timeline guide built for the remote, with an optional live preview player.
 • Catchup playback with seeking on channels that support it.
 • Multiview: watch several channels at once.
-• Pause live TV, and pick back up at the live point after a longer break.
-• Works with Xtream API and standard M3U playlists served by M3U Editor.
+• Custom channel sorting, favorites-first ordering and grid or list layouts.
 
 SPORTS
 • See each day's games with live scores, for the leagues your server is set up for.
 • Find which of your own channels is showing a game, and start it in one press.
-• Game details with the score by period, key moments and team stats.
+• Live scores in the player while a game is on.
 • Follow your teams, with My Teams and a Sports row on Home.
-• Needs M3U Editor 0.14.1+ with Sports turned on.
+• Needs M3U Editor 0.14.1 or later with Sports turned on.
 
 DVR
 • Record a single airing or a whole series straight from the guide or search.
-• Your whole recordings library, with status filters, sorting and storage usage at a glance.
+• Watch, cancel and delete recordings, and see storage usage at a glance.
+• Your whole recordings library, with status filters and sorting.
 • Automatic commercial skipping on recordings that support it.
+• Watch recordings while they're still recording, and resume any recording (M3U Editor 0.14.7+).
 
 MOVIES AND SERIES
-• Detail pages with cast, filmographies, trailers, ratings and related titles.
+• Detail pages with cast, filmographies, trailers, ratings and related titles, and a Favorite button.
 • A season and episode browser with Up Next, plus an episode picker right in the player.
 • Skip Intro and Skip Credits prompts powered by TheIntroDB (optional).
-• Sort by recently added, recently updated, title and more.
 • Request new movies and shows through your server, from the service you choose.
 
-AIOSTREAMS
-• Browse and search your AIOStreams catalogs next to your library, with full detail pages and Continue Watching.
-
 SEARCH
-• One search across channels, guide listings, movies, series and catalogs.
+• One search across channels, guide listings, movies, series and recordings.
 
 PLAYBACK
 • ExoPlayer (Media3) with an automatic mpv fallback, or mpv first for movies and series.
-• True HDR playback on supported TVs and devices, and picture-in-picture on phones and tablets.
-• Background audio on phones and tablets, with notification and lock screen controls.
-• Audio and subtitle track selection and sync, online subtitle search, and multichannel audio.
+• True HDR playback on supported TVs and devices.
 • Optional automatic frame rate matching on Android TV.
-• Remote Play, Pause, Stop, Next and Previous buttons in the player.
-• A built-in Logs and Diagnostics screen for troubleshooting.
+• Picture-in-picture and background audio on phones and tablets.
+• Audio and subtitle track selection and sync, saved for each title, plus multichannel audio.
+• Search for subtitles online, and style them with a live preview.
+• A floating player on Android TV, so you can keep browsing.
 
 ANDROID AUTO
-• Your favorite channels and Live TV categories on your car's screen, with logos and what's on now.
-• Pick a channel in the car, then open the app on your phone and it carries on there.
+• Listen to your favorite channels and Live TV categories from your car's screen.
+• Start a channel in the car, and it carries on in the app on your phone.
+• Now Playing shows the channel's logo and what's on, with next and previous channel.
 
 MADE FOR YOUR HOUSEHOLD
 • Multiple viewers, each with their own history and favorites.
+• Parental controls: hide chosen categories behind a PIN.
 • Keep several playlists on one device, from one server or more, each with its own favorites and guide.
-• Trakt and SIMKL watch history sync, from the device or from your server.
-• Settings and Home layouts set up from your server.
-• A notification center for alerts from your server.
-• Quick setup: pair by scanning a QR code with your phone, even several playlists at once.
+• Trakt, SIMKL and MDBList watch history sync, from the device or from your server.
+• Settings and Home layouts your server can set up for every device, as defaults or locked.
+• A notification center for alerts from your server, with per-channel subscriptions.
+• Quick setup: pair your TV with a QR code, and add several playlists in one go.
 • Adjustable display scale, remote button mapping and navigation sounds.
-• Available in English, German, Spanish, French and Simplified Chinese.
-
-PLATFORMS
-• Android TV and Google TV (D-pad remote), Android phones and tablets (touch).
-• Also available on Apple TV, iPhone, iPad, Mac, Windows and Linux.
 
 OPEN SOURCE
 M3U TV and M3U Editor are open source. Bring your own server, your own playlists and your own sources.
@@ -505,6 +526,7 @@ HOME
 • Optional Spotlight home: a full-screen hero with artwork and title logos above your rows.
 • Favorites and quick rows for Live TV, movies and series. Choose which screen the app opens on.
 • Reorder the nav and Home rows, and hide the sections you don't use.
+• Six color themes, each with its own icon style.
 
 LIVE TV AND GUIDE
 • A multi-day timeline guide with arrow-key navigation and an optional live preview player.
@@ -514,12 +536,14 @@ LIVE TV AND GUIDE
 • Multiview: watch several channels at once.
 • Pause live TV, and pick back up at the live point after a longer break.
 • Custom channel sorting, favorites-first ordering and grid or list layouts.
+• Optionally change channel with the Up and Down arrow keys.
 • Works with Xtream API and standard M3U playlists served by M3U Editor.
 
 SPORTS
 • See each day's games with live scores, for the leagues your server is set up for.
 • Find which of your own channels is showing a game, and start it in one click.
 • Game details with the score by period, key moments and team stats.
+• Live scores in the player while a game is on.
 • Follow your teams, with My Teams and a Sports row on Home.
 • Needs M3U Editor 0.14.1 or later with Sports turned on.
 
@@ -528,9 +552,10 @@ DVR
 • Watch, cancel and delete recordings, and see storage usage at a glance.
 • Your whole recordings library, with status filters and sorting.
 • Automatic commercial skipping on recordings that support it.
+• Watch recordings while they're still recording, and resume any recording (M3U Editor 0.14.7+).
 
 MOVIES AND SERIES
-• Detail pages with cast, filmographies, trailers, ratings and related titles.
+• Detail pages with cast, filmographies, trailers, ratings and related titles, and a Favorite button.
 • A season and episode browser with Up Next, plus an episode picker right in the player.
 • Artwork while movies and episodes load.
 • Skip Intro and Skip Credits prompts powered by TheIntroDB (optional).
@@ -542,20 +567,22 @@ AIOSTREAMS
 • Full movie and series detail pages, Continue Watching and Up Next for catalog titles.
 
 SEARCH
-• One search across channels, guide listings, movies, series and catalogs.
+• One search across channels, guide listings, movies, series, recordings and catalogs.
 
 PLAYBACK
 • Built-in libmpv playback that handles a wide range of formats and codecs.
 • Audio and subtitle track selection, plus multichannel audio.
 • Fullscreen with F11 or Alt+Enter, and volume control in the player.
+• A floating player: keep watching in a corner window while you browse.
 • Audio and subtitle sync, saved for each channel, movie or series.
-• Search for subtitles online for movies and episodes.
+• Search for subtitles online, and style them with a live preview.
 • A built-in Logs and Diagnostics screen for troubleshooting.
 
 MADE FOR YOUR HOUSEHOLD
 • Multiple viewers, each with their own history and favorites.
+• Parental controls: hide chosen categories behind a PIN.
 • Keep several playlists on one device, from one server or more, each with its own favorites and guide.
-• Trakt and SIMKL watch history sync, from the device or from your server.
+• Trakt, SIMKL and MDBList watch history sync, from the device or from your server.
 • Settings and Home layouts your server can set up for every device, as defaults or locked.
 • Adjustable display scale and navigation sounds.
 • Available in English, German, Spanish, French and Simplified Chinese.
@@ -575,21 +602,21 @@ Connects to your own self-hosted M3U Editor server (no content included)
 Multi-day timeline TV guide with an optional live preview player
 Catchup playback with seeking on supported channels
 Multiview: watch several channels at once
-Record single airings or whole series, with commercial skipping on supported recordings
-Each day's games with live scores and your channels showing them, plus following your teams
+Record single airings or whole series, and watch recordings while they record
+Each day's games with live scores and your channels showing them, scores in the player, and following your teams
 Continue Watching with Up Next episodes
 Optional Spotlight home with a full-screen hero
-Reorder the nav and Home rows, and hide what you don't use
+Reorder the nav and Home rows, hide what you don't use, and pick one of six color themes
 Movie and series detail pages with cast, trailers and related titles
 Skip Intro and Skip Credits prompts powered by TheIntroDB
 Browse and search AIOStreams catalogs alongside your library
-One search across channels, guide listings, movies and series
+One search across channels, guide listings, movies, series and recordings
 Request new movies and shows through your server, from the service you choose
-Multiple viewers with their own history and favorites
-Trakt and SIMKL watch history sync, from the device or from your server
+Multiple viewers with their own history and favorites, plus PIN parental controls for chosen categories
+Trakt, SIMKL and MDBList watch history sync, from the device or from your server
 Several playlists on one device, each with its own favorites and guide
-libmpv playback with track selection, audio and subtitle sync, and online subtitle search
-Fullscreen with F11 or Alt+Enter, and full keyboard navigation
+libmpv playback with track selection, audio and subtitle sync, subtitle styling and online subtitle search
+A floating player that keeps playing while you browse, F11 fullscreen and full keyboard navigation
 English, German, Spanish, French and Simplified Chinese
 ```
 
@@ -626,7 +653,7 @@ M three U TV
 Shown on Xbox and in some Store layouts in place of the full description.
 
 ```
-The Windows app for M3U Editor, the open-source, self-hosted IPTV and media platform. Watch live TV with a multi-day guide, catchup and Multiview, follow each day's games with live scores, record with the DVR, and browse movies, series and AIOStreams catalogs with Continue Watching, Up Next and Trakt or SIMKL sync. M3U TV does not include any content: you need your own M3U Editor server and your own lawful sources.
+The Windows app for M3U Editor, the open-source, self-hosted IPTV and media platform. Watch live TV with a multi-day guide, catchup and Multiview, follow each day's games with live scores, record with the DVR, and browse movies, series and AIOStreams catalogs with Continue Watching, Up Next and Trakt, SIMKL or MDBList sync. M3U TV does not include any content: you need your own M3U Editor server and your own lawful sources.
 ```
 
 ### Developed by (255)
@@ -692,7 +719,7 @@ Sign in on the iPhone first, as above. Until then, CarPlay shows "Open M3U TV on
 2. Favorites lists channels favorited in the app on the iPhone. It is empty until you favorite a channel there.
 3. Opening the app on the iPhone while a channel plays in the car carries it on in the full-screen player.
 
-Third-party services used via their public APIs: Trakt and SIMKL (optional watch history sync), TheIntroDB (optional skip intro timestamps), OpenSubtitles (optional subtitle search), YouTube (trailer links open externally).
+Third-party services used via their public APIs: Trakt, SIMKL and MDBList (optional watch history sync), TheIntroDB (optional skip intro timestamps), OpenSubtitles (optional subtitle search), YouTube (trailer links open externally).
 
 Support: https://m3ue.sparkison.dev/support
 ```
@@ -722,7 +749,7 @@ Server URL: https://api-tester-fcn5.onrender.com
 Username: testuser
 Password: testpass
 
-The demo server only serves public-domain and freely licensed content. Optional third-party services used via their public APIs: Trakt and SIMKL (watch history sync), TheIntroDB (skip intro timestamps), OpenSubtitles (subtitle search), YouTube (trailer links open in the browser).
+The demo server only serves public-domain and freely licensed content. Optional third-party services used via their public APIs: Trakt, SIMKL and MDBList (watch history sync), TheIntroDB (skip intro timestamps), OpenSubtitles (subtitle search), YouTube (trailer links open in the browser).
 ```
 
 ---
@@ -739,7 +766,153 @@ Add a new subsection at the top for each release, built from the GitHub release 
 
 The Apple notes follow the Apple rules above (no AIOStreams, no other platforms). Leave out desktop-only items such as fullscreen shortcuts.
 
-macOS: the first Mac App Store version has no What's New field. From the next release on, add an `#### Apple (macOS)` block: the Apple notes minus iPhone and iPad items (CarPlay, Picture in Picture, background audio), plus any desktop items such as fullscreen.
+macOS: v1.3.1 was the first Mac App Store version, which has no What's New field. From v1.4.0 on, add an `#### Apple (macOS)` block: the Apple notes minus iPhone and iPad items (CarPlay, Picture in Picture, background audio, the Home carousel), plus any desktop items such as fullscreen.
+
+### v1.5.0
+
+#### Apple (tvOS, iOS and iPadOS)
+
+```
+• Parental controls: lock live, movie and series categories behind a PIN. Locked categories stay hidden from Home, Search, the guide and Continue Watching until the PIN is entered, and categories with adult names can be locked automatically.
+• Subtitle styling: change the size, color, outline, background and position of subtitles, with a live preview right over the video.
+• Live scores while you watch: when a channel is showing a game, its score appears in the info card, and other live games from teams you follow appear as buttons that switch to them. Needs M3U Editor 0.14.1 or later with Sports turned on.
+• On Apple TV, a new Playback setting lets Up and Down on the Siri Remote change channel on live TV.
+• Mute and unmute Multiview from the tile menu.
+• The Menu button takes you back to the Apple TV Home screen again from the top of the app.
+• Fixes seeking on some servers, and watch progress being lost when the next episode plays automatically.
+• Many fixes and performance improvements.
+```
+
+#### Apple (macOS)
+
+```
+• Parental controls: lock live, movie and series categories behind a PIN. Locked categories stay hidden from Home, Search, the guide and Continue Watching until the PIN is entered, and categories with adult names can be locked automatically.
+• Subtitle styling: change the size, color, outline, background and position of subtitles, with a live preview right over the video.
+• Live scores while you watch: when a channel is showing a game, its score appears in the info card, and other live games from teams you follow appear as buttons that switch to them. Needs M3U Editor 0.14.1 or later with Sports turned on.
+• Change channel with the Up and Down arrow keys on live TV, from a new Playback setting.
+• Surround sound over HDMI: 5.1 output, with optional Dolby Digital and DTS passthrough to your receiver. Audio tracks now show their format, such as Dolby Digital 5.1.
+• Mute and unmute Multiview from the tile menu.
+• Fixes seeking on some servers, and watch progress being lost when the next episode plays automatically.
+• Many fixes and performance improvements.
+```
+
+#### Google Play
+
+```
+• Parental controls: lock categories behind a PIN.
+• Subtitle styling with a live preview.
+• Live scores while you watch, with quick switching to your teams' other games.
+• Change channel with Up and Down on live TV, even on remotes without channel buttons.
+• Mute Multiview from the tile menu.
+• Fixes seeking on some servers and lost progress on autoplayed episodes.
+• Many fixes.
+```
+
+#### Microsoft Store
+
+```
+• Parental controls: lock live, movie and series categories behind a PIN. Locked categories stay hidden from Home, Search, the guide and Continue Watching until the PIN is entered, and categories with adult names can be locked automatically.
+• Subtitle styling: change the size, color, outline, background and position of subtitles, with a live preview right over the video.
+• Live scores while you watch: when a channel is showing a game, its score appears in the info card, and other live games from teams you follow appear as buttons that switch to them. Needs M3U Editor 0.14.1 or later with Sports turned on.
+• Change channel with the Up and Down arrow keys on live TV, from a new Playback setting.
+• Mute and unmute Multiview from the tile menu.
+• Fixes seeking on some servers, and watch progress being lost when the next episode plays automatically.
+• Rendering fixes, plus many other fixes and performance improvements.
+```
+
+### v1.4.0
+
+#### Apple (tvOS, iOS and iPadOS)
+
+```
+• Floating player on Apple TV: shrink what's playing to a corner window and keep browsing. Select Now Playing in the sidebar to bring it back full screen.
+• Color themes: six looks for the whole app, each with its own icon style.
+• Watch DVR recordings while they're still recording, from the start or the live end, and resume any recording where you left off. Needs M3U Editor 0.14.7 or later.
+• New optional spotlight carousel at the top of Home on iPhone and iPad.
+• Favorite movies and series from their pages and from Search.
+• Multiview keeps your Apple TV awake, and its title bar and channel names fade away so the tiles fill the screen.
+• Choose how guide syncing shows its progress, or turn it off. Channels with gaps in their guide data are easier to move through.
+• Many fixes and performance improvements.
+```
+
+#### Apple (macOS)
+
+```
+• Floating player: shrink what's playing to a corner window and keep browsing.
+• Color themes: six looks for the whole app, each with its own icon style.
+• Watch DVR recordings while they're still recording, from the start or the live end, and resume any recording where you left off. Needs M3U Editor 0.14.7 or later.
+• Favorite movies and series from their pages and from Search.
+• A scrollbar in the TV guide you can drag through your channels.
+• Multiview's title bar and channel names fade away so the tiles fill the screen.
+• Choose how guide syncing shows its progress, or turn it off. Channels with gaps in their guide data are easier to move through.
+• Many fixes and performance improvements.
+```
+
+#### Google Play
+
+```
+• Android TV home screen rows: Continue Watching, On Now and today's games.
+• Floating player on Android TV.
+• Six color themes.
+• Watch DVR recordings while they record, and resume any recording (M3U Editor 0.14.7+).
+• Spotlight carousel on Home for phones and tablets.
+• Favorite from movie and series pages and from Search.
+• Multiview controls fade away.
+• Many fixes.
+```
+
+#### Microsoft Store
+
+```
+• Floating player: shrink what's playing to a corner window and keep browsing. Click it to expand or close it, or turn on Back minimizes the player in Settings.
+• Color themes: six looks for the whole app, each with its own icon style.
+• Watch DVR recordings while they're still recording, from the start or the live end, and resume any recording where you left off. Needs M3U Editor 0.14.7 or later.
+• Favorite movies, series and channels from their pages and from Search.
+• A scrollbar in the TV guide you can drag through your channels.
+• Multiview's title bar and channel names fade away so the tiles fill the screen.
+• Choose how guide syncing shows its progress, or turn it off. Channels with gaps in their guide data are easier to move through.
+• Many fixes and performance improvements.
+```
+
+### v1.3.1
+
+#### Apple (tvOS, iOS and iPadOS)
+
+```
+• MDBList watch history sync. Connect it in Settings, or let it work alongside an MDBList account connected on your server (M3U Editor 0.14.4 or later).
+• Manage DVR recordings from movie and episode pages: see when and on which channel each one was recorded, and delete it. Needs M3U Editor 0.14.3 or later.
+• Search now includes your DVR recordings, in a cleaner layout that matches the rest of the app.
+• New Playback setting to open streams with the player overlay hidden.
+• View all on a Home row set up by your server now opens that category directly, and Home's shortcut tiles preview what's inside.
+• Fixes focus jumping between Home rows, scrolling on screens with a search bar, and more.
+```
+
+#### Google Play
+
+```
+• MDBList watch history sync.
+• Manage and delete DVR recordings from movie and episode pages (M3U Editor 0.14.3+).
+• DVR recordings in Search, with a cleaner layout.
+• Option to hide the player overlay on start.
+• Home View all opens the row's own category.
+• Match display refresh rate uses 50 or 60 Hz for 25 and 30 fps video.
+• Captions on more over-the-air channels.
+• Faster player start and focus fixes.
+```
+
+#### Microsoft Store
+
+```
+• MDBList watch history sync. Connect it in Settings, or let it work alongside an MDBList account connected on your server (M3U Editor 0.14.4 or later).
+• Manage DVR recordings from movie and episode pages: see when and on which channel each one was recorded, and delete it. Needs M3U Editor 0.14.3 or later.
+• Search now includes your DVR recordings, in a cleaner layout that matches the rest of the app.
+• View all on an AIOStreams catalog row opens the whole catalog, loading more as you scroll.
+• New Playback setting to open streams with the player overlay hidden.
+• View all on a Home row set up by your server now opens that category directly, and Home's shortcut tiles preview what's inside.
+• Match display refresh rate now uses 50 or 60 Hz for 25 and 30 fps video instead of switching the display down.
+• Escape now always goes Back, in fullscreen too. Use F11 or Alt+Enter to leave fullscreen.
+• Fixes focus jumping between Home rows, scrolling on screens with a search bar, and more.
+```
 
 ### v1.3.0
 

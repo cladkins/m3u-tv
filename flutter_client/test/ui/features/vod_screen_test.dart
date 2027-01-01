@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:m3u_tv/features/vod/vod_screen.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
+import 'package:m3u_tv/navigation/route_names.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_codec.dart';
 import 'package:m3u_tv/services/catalog_db/catalog_database.dart';
@@ -452,6 +453,40 @@ void main() {
       expect(find.text('Tears of Steel'), findsOneWidget);
     });
 
+    for (final useSidebarLayout in [false, true]) {
+      testWidgets('typing in the search field keeps focus on it while results '
+          'reload (sidebar: $useSidebarLayout)', (tester) async {
+        final seeded = await _buildRepo(tester, testVodItems);
+        // A real catalog query resolves off the UI isolate, so the grid
+        // shows a placeholder frame (unmounting the first card) before the
+        // filtered rows land. The in-memory repo answers within the same
+        // pump, so add that latency back.
+        final repo = _SlowSearchCatalogRepository(seeded.database);
+        await tester.pumpWidget(
+          _TestApp(
+            catalogRepository: repo,
+            categories: testCategories,
+            useSidebarLayout: useSidebarLayout,
+          ),
+        );
+        await _settle(tester);
+
+        await tester.tap(find.byIcon(Icons.search));
+        await _settle(tester);
+        await tester.showKeyboard(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), 's');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await _settle(tester);
+
+        final editable = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        expect(editable.widget.focusNode.hasPrimaryFocus, isTrue);
+        expect(find.text('Sintel'), findsOneWidget);
+      });
+    }
+
     testWidgets('inline search composes with category filter', (tester) async {
       final repo = await _buildRepo(tester, testVodItems);
       await tester.pumpWidget(
@@ -469,6 +504,71 @@ void main() {
       expect(find.text('Tears of Steel'), findsOneWidget);
       expect(find.text('Big Buck Bunny'), findsNothing);
       expect(find.text('Sintel'), findsNothing);
+    });
+
+    group('a category request from Home', () {
+      ProviderContainer container(WidgetTester tester) =>
+          ProviderScope.containerOf(tester.element(find.byType(VodScreen)));
+
+      testWidgets('opens the mounted screen on it, clearing the search', (
+        tester,
+      ) async {
+        final repo = await _buildRepo(tester, testVodItems);
+        await tester.pumpWidget(
+          _TestApp(catalogRepository: repo, categories: testCategories),
+        );
+        await _settle(tester);
+        await tester.tap(find.byIcon(Icons.search));
+        await _settle(tester);
+        await tester.enterText(find.byType(TextField), 'bunny');
+        await _settle(tester);
+
+        container(tester).read(categoryOpenRequestProvider.notifier).state = (
+          route: RouteNames.vod,
+          categoryId: '21',
+        );
+        await _settle(tester);
+
+        expect(find.text('Sintel'), findsOneWidget);
+        expect(find.text('Big Buck Bunny'), findsNothing);
+        expect(find.text('Tears of Steel'), findsNothing);
+        expect(container(tester).read(categoryOpenRequestProvider), isNull);
+      });
+
+      testWidgets('opens a screen built for it on it', (tester) async {
+        final repo = await _buildRepo(tester, testVodItems);
+        await tester.pumpWidget(
+          _TestApp(
+            catalogRepository: repo,
+            categories: testCategories,
+            categoryRequest: (route: RouteNames.vod, categoryId: '21'),
+          ),
+        );
+        await _settle(tester);
+
+        expect(find.text('Sintel'), findsOneWidget);
+        expect(find.text('Big Buck Bunny'), findsNothing);
+        expect(container(tester).read(categoryOpenRequestProvider), isNull);
+      });
+
+      testWidgets("leaves another screen's request alone", (tester) async {
+        final repo = await _buildRepo(tester, testVodItems);
+        await tester.pumpWidget(
+          _TestApp(
+            catalogRepository: repo,
+            categories: testCategories,
+            categoryRequest: (route: RouteNames.series, categoryId: '21'),
+          ),
+        );
+        await _settle(tester);
+
+        expect(find.text('Big Buck Bunny'), findsOneWidget);
+        expect(find.text('Sintel'), findsOneWidget);
+        expect(
+          container(tester).read(categoryOpenRequestProvider)?.route,
+          RouteNames.series,
+        );
+      });
     });
 
     testWidgets('tapping movie triggers onVodSelect callback', (tester) async {
@@ -1308,6 +1408,7 @@ class _TestApp extends StatelessWidget {
     this.viewSettingsService,
     this.favoritesService,
     this.categoriesState,
+    this.categoryRequest,
   });
 
   final CatalogRepository catalogRepository;
@@ -1321,6 +1422,9 @@ class _TestApp extends StatelessWidget {
   /// When set, the categories come from here, so a test can swap them while
   /// the screen stays mounted (a catalog reload).
   final StateProvider<List<Category>>? categoriesState;
+
+  /// A category request already pending when the screen is built.
+  final CategoryOpenRequest? categoryRequest;
 
   @override
   Widget build(BuildContext context) {
@@ -1336,6 +1440,8 @@ class _TestApp extends StatelessWidget {
         ),
         viewSettingsServiceProvider.overrideWith((_) => service),
         catalogRepositoryProvider.overrideWith((_) => catalogRepository),
+        if (categoryRequest != null)
+          categoryOpenRequestProvider.overrideWith((_) => categoryRequest),
       ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -1347,6 +1453,32 @@ class _TestApp extends StatelessWidget {
           favoritesService: favoritesService,
         ),
       ),
+    );
+  }
+}
+
+/// Delays search counts by one short timer, the way a real catalog query
+/// that runs off the UI isolate resolves a frame or more later.
+class _SlowSearchCatalogRepository extends CatalogRepository {
+  // The base constructor's parameter is private (`_db`), so no name matches.
+  // ignore: matching_super_parameters
+  _SlowSearchCatalogRepository(super.db);
+
+  @override
+  Future<int> countActiveItems({
+    required String kind,
+    String? categoryId,
+    String? search,
+    Set<int>? ids,
+  }) async {
+    if (search != null) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return super.countActiveItems(
+      kind: kind,
+      categoryId: categoryId,
+      search: search,
+      ids: ids,
     );
   }
 }

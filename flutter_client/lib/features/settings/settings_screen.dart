@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:m3u_tv/app/app_shell.dart' show DeviceType;
 import 'package:m3u_tv/features/settings/sections/connected_view.dart';
 import 'package:m3u_tv/features/settings/sections/connection_section.dart';
+import 'package:m3u_tv/features/settings/sections/parental_controls_page.dart';
 import 'package:m3u_tv/features/settings/sections/playlists_page.dart';
 import 'package:m3u_tv/features/settings/sections/storage_page.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
@@ -12,6 +13,7 @@ import 'package:m3u_tv/services/comskip_settings.dart';
 import 'package:m3u_tv/services/device_pairing_service.dart';
 import 'package:m3u_tv/services/domain_models.dart';
 import 'package:m3u_tv/services/introdb_settings.dart';
+import 'package:m3u_tv/services/mdblist_service.dart';
 import 'package:m3u_tv/services/online_subtitle_settings.dart';
 import 'package:m3u_tv/services/proxy_playback_settings.dart';
 import 'package:m3u_tv/services/saved_playlists_service.dart';
@@ -27,6 +29,7 @@ class SettingsScreen extends StatefulWidget {
     required this.authNotifier,
     required this.traktService,
     required this.simklService,
+    required this.mdblistService,
     this.onlineSubtitleSettings,
     this.devicePairingService,
     this.activeViewer,
@@ -53,11 +56,13 @@ class SettingsScreen extends StatefulWidget {
     this.onHandleTopLevelBack,
     this.playlists,
     this.storage,
+    this.parentalControls,
   });
 
   final AuthNotifier authNotifier;
   final TraktService traktService;
   final SimklService simklService;
+  final MdblistService mdblistService;
   final OnlineSubtitleSettings? onlineSubtitleSettings;
   final DevicePairingService? devicePairingService;
 
@@ -103,6 +108,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// Settings > Storage. Hidden when null.
   final StorageManagement? storage;
+
+  /// Settings > Parental controls. Hidden when null.
+  final ParentalControlsManagement? parentalControls;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -176,6 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         authNotifier: widget.authNotifier,
         traktService: widget.traktService,
         simklService: widget.simklService,
+        mdblistService: widget.mdblistService,
         onlineSubtitleSettings: widget.onlineSubtitleSettings,
         activeViewer: widget.activeViewer,
         viewers: widget.viewers,
@@ -199,6 +208,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         onHandleTopLevelBack: widget.onHandleTopLevelBack,
         playlists: widget.playlists,
         storage: widget.storage,
+        parentalControls: widget.parentalControls,
         devicePairingService: widget.devicePairingService,
         onPlaylistSwitched: widget.onConnected,
       ),

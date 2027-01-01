@@ -25,14 +25,14 @@ set(BINARY_NAME "m3u_tv")
 # not link against libmpv.dll.a or include mpv/client.h at build time (see
 # the ABI structs hand-declared in desktop_libmpv_backend.cpp); it dlopens
 # the DLL at runtime instead, so MPV_INCLUDE_DIR is unused here.
-set(MPV_KEY "b4827f238130")
-set(MPV_ASSET_BASE "https://github.com/edde746/mpv-build/releases/download/binaries-c09832dcccbf")
+set(MPV_KEY "873c45e45159")
+set(MPV_ASSET_BASE "https://github.com/edde746/mpv-build/releases/download/binaries-4841a70f1a0d")
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "ARM64")
   set(MPV_ARCH "aarch64")
-  set(MPV_SHA256 "c1ac70b21a94d90632b8253ceab5b843ba24347c01eacf8e57cb9083f06d2204")
+  set(MPV_SHA256 "6378e15361b4f7200b64337cdc9c4c1378b7cc23a1e1434ba0a8e4617bf2a45b")
 else()
   set(MPV_ARCH "x86_64")
-  set(MPV_SHA256 "8b00ac1b3b98f056f0485d83f389d7fb86037ee532f6898bba69174f27b805fe")
+  set(MPV_SHA256 "dd81a85d5252ef8be6c9257d7b7b3ad5c31fa856ffbfbd07fc04042ebe84cc31")
 endif()
 
 # Plain zips extract with CMake's built-in libarchive on every host arch, so

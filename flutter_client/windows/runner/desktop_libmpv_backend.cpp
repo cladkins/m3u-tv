@@ -1175,6 +1175,9 @@ bool TryLoadGpuTexture(LibmpvApi& api, HWND hwnd,
     api.set_option_string(gpu_handle, "demuxer-lavf-o", "skip_estimate_duration_from_pts=1");
     api.set_option_string(gpu_handle, "stream-buffer-size", "4MiB");
   }
+  // An unfinished recording's playlist opens at its first segment: FFmpeg joins one near the
+  // end by default, and then maps seeks from there instead of from the start.
+  if (BoolArg(args, "isGrowing", false)) api.set_option_string(gpu_handle, "demuxer-lavf-o", "live_start_index=0");
   // The Deinterlace setting: `auto` filters only frames flagged interlaced.
   if (BoolArg(args, "deinterlace", false)) api.set_option_string(gpu_handle, "deinterlace", "auto");
   // A live stream arrives at 1x, so mpv's default of resuming a stall once 1 s is buffered
@@ -1445,6 +1448,9 @@ ProbeMap Load(const flutter::EncodableMap* args, HWND hwnd,
     api.set_option_string(handle, "demuxer-lavf-o", "skip_estimate_duration_from_pts=1");
     api.set_option_string(handle, "stream-buffer-size", "4MiB");
   }
+  // An unfinished recording's playlist opens at its first segment: FFmpeg joins one near the
+  // end by default, and then maps seeks from there instead of from the start.
+  if (BoolArg(args, "isGrowing", false)) api.set_option_string(handle, "demuxer-lavf-o", "live_start_index=0");
   if (BoolArg(args, "deinterlace", false)) api.set_option_string(handle, "deinterlace", "auto");
   // See the matching comment on the GPU-path handle above.
   if (BoolArg(args, "isLive", false)) {
@@ -1537,6 +1543,33 @@ bool StringProperty(PlayerInstance* player, const char* name, std::string* value
   *value = current;
   player->api->free(current);
   return true;
+}
+
+// The mpv options the subtitle style sets (`SubtitleStyle.mpvOptionNames`
+// on the Dart side). setSubtitleStyle accepts only these.
+bool IsSubtitleStyleOption(const std::string& name) {
+  static const char* const kOptions[] = {
+      "sub-scale",         "sub-color",        "sub-bold",
+      "sub-outline-color", "sub-outline-size", "sub-shadow-offset",
+      "sub-shadow-color",  "sub-border-style", "sub-back-color",
+      "sub-margin-y",
+  };
+  for (const char* option : kOptions) {
+    if (name == option) return true;
+  }
+  return false;
+}
+
+// Sets one subtitle style option; an empty value puts back mpv's default.
+void SetSubtitleStyleOption(PlayerInstance* player, const std::string& name,
+                            std::string value) {
+  if (!IsSubtitleStyleOption(name)) return;
+  if (value.empty()) {
+    const std::string default_name = "option-info/" + name + "/default-value";
+    if (!StringProperty(player, default_name.c_str(), &value)) return;
+  }
+  const char* command[] = {"set", name.c_str(), value.c_str(), nullptr};
+  player->api->command(player->handle, command);
 }
 
 void PlayerInstance::QueueEvent(EventSnapshot snapshot) {
@@ -1920,6 +1953,20 @@ void Control(const std::string& method, const flutter::EncodableMap* args) {
       const std::string seconds = FormatMillisecondsAsSeconds(IntArg(args, "milliseconds"));
       const char* command[] = {"set", property.c_str(), seconds.c_str(), nullptr};
       player->api->command(player->handle, command);
+    }
+  } else if (method == "setSubtitleStyle") {
+    const flutter::EncodableMap* options = nullptr;
+    if (args != nullptr) {
+      auto options_it = args->find(flutter::EncodableValue("options"));
+      if (options_it != args->end()) options = std::get_if<flutter::EncodableMap>(&options_it->second);
+    }
+    if (options != nullptr) {
+      for (const auto& [name, value] : *options) {
+        const std::string* name_string = std::get_if<std::string>(&name);
+        if (name_string == nullptr) continue;
+        const std::string* value_string = std::get_if<std::string>(&value);
+        SetSubtitleStyleOption(player, *name_string, value_string == nullptr ? "" : *value_string);
+      }
     }
   } else if (method == "setVolume") {
     const std::string volume = std::to_string(DoubleArg(args, "volume", 100.0));

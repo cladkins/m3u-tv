@@ -124,6 +124,7 @@ class MpvPlayerPlugin(
                         startPositionMs = (args["startPositionMs"] as? Number)?.toInt() ?: 0,
                         isLive = args["isLive"] as? Boolean ?: false,
                         isCatchup = args["isCatchup"] as? Boolean ?: false,
+                        isGrowing = args["isGrowing"] as? Boolean ?: false,
                         userAgent = args["userAgent"] as? String,
                         headers = headers,
                         externalSubtitles = parseExternalSubtitles(args["externalSubtitles"]),
@@ -192,6 +193,15 @@ class MpvPlayerPlugin(
                     args["property"] as? String ?: "",
                     ((args["milliseconds"] as? Number)?.toLong() ?: 0L) / 1000.0,
                 )
+                result.success(null)
+            }
+            "setSubtitleStyle" -> {
+                val options = (args["options"] as? Map<*, *>)
+                    ?.entries
+                    ?.mapNotNull { (name, value) -> (name as? String)?.let { it to (value as? String) } }
+                    ?.toMap()
+                    .orEmpty()
+                core(viewId)?.setSubtitleStyle(options)
                 result.success(null)
             }
             "dispose" -> {

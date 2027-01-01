@@ -5,10 +5,13 @@ import 'package:m3u_tv/features/series/episode_player_args.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/navigation/app_router.dart';
 import 'package:m3u_tv/services/domain_models.dart';
+import 'package:m3u_tv/services/favorites_service.dart';
 import 'package:m3u_tv/services/xtream_service.dart';
 import 'package:m3u_tv/shared/app_button.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/dominant_backdrop_color.dart';
+import 'package:m3u_tv/shared/dvr_action_dialogs.dart';
+import 'package:m3u_tv/shared/favorite_button.dart';
 import 'package:m3u_tv/shared/formatters.dart';
 import 'package:m3u_tv/shared/item_detail_scaffold.dart';
 import 'package:m3u_tv/shared/item_meta_info.dart';
@@ -54,6 +57,8 @@ class SeriesDetailsScreen extends StatefulWidget {
     this.onSidebarActivate,
     this.onOpenRelated,
     this.onTapMember,
+    this.onDeleteRecording,
+    this.favoritesService,
   });
 
   final int seriesId;
@@ -81,6 +86,13 @@ class SeriesDetailsScreen extends StatefulWidget {
   /// Opens a cast member's filmography screen. Null leaves cast
   /// non-interactive.
   final ValueChanged<CastMember>? onTapMember;
+
+  /// Deletes the DVR recording an episode came from (by uuid), offered from
+  /// the long-press dialog of episodes the viewer recorded. Null hides it.
+  final Future<void> Function(String uuid)? onDeleteRecording;
+
+  /// Series favorites, toggled from a Favorite button. Null hides it.
+  final FavoritesService? favoritesService;
 
   @override
   State<SeriesDetailsScreen> createState() => _SeriesDetailsScreenState();
@@ -212,7 +224,8 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
               ),
             );
           }
-          final info = snapshot.data;
+          // After an episode is deleted, [_seriesInfo] holds the list without it.
+          final info = _seriesInfo ?? snapshot.data;
           if (info == null) {
             return Center(
               child: Text(AppLocalizations.of(context).seriesNoEpisodes),
@@ -236,9 +249,19 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
             },
             onEpisodeSelected: _selectEpisode,
             onMarkEpisode: _markEpisode,
+            onDeleteRecording: widget.onDeleteRecording == null
+                ? null
+                : (episode) => unawaited(_deleteEpisodeRecording(episode)),
             onMarkSeason: _markSeason,
             onOpenRelated: widget.onOpenRelated,
             onTapMember: widget.onTapMember,
+            favoriteButton: switch (widget.favoritesService) {
+              final service? => FavoriteButton(
+                service: service,
+                id: widget.seriesId,
+              ),
+              null => null,
+            },
           );
         },
       ),
@@ -290,13 +313,56 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
     switch (choice.action) {
       case ResumeAction.resume:
         _playEpisode(episode, startPosition: choice.startPositionSeconds);
-      case ResumeAction.startOver:
+      case ResumeAction.startOver || ResumeAction.watchLive:
         _playEpisode(episode, startPosition: 0);
       case ResumeAction.clearProgress:
         await _markEpisode(episode, watched: false);
       case ResumeAction.markWatched:
         await _markEpisode(episode, watched: true);
     }
+  }
+
+  /// Deletes an episode's recording. The server deletes the episode with it
+  /// (and the series with its last one), so the episode leaves the list here,
+  /// and the page closes once none remain.
+  Future<void> _deleteEpisodeRecording(Episode episode) async {
+    final delete = widget.onDeleteRecording;
+    final uuid = episode.dvrUuid;
+    if (delete == null || uuid == null) return;
+    final deleted = await confirmDeleteRecording(
+      context,
+      uuid: uuid,
+      onDelete: delete,
+    );
+    final info = _seriesInfo;
+    if (!deleted || !mounted || info == null) return;
+
+    final remaining = <int, List<Episode>>{
+      for (final MapEntry(key: season, value: episodes)
+          in info.episodesBySeason.entries)
+        season: [
+          for (final e in episodes)
+            if (e.id != episode.id) e,
+        ],
+    }..removeWhere((_, episodes) => episodes.isEmpty);
+    if (remaining.isEmpty) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
+    final emptied = episode.seasonNumber;
+    final seasonGone = !remaining.containsKey(emptied);
+    setState(() {
+      _seriesInfo = SeriesInfo(
+        series: info.series,
+        seasons: [
+          for (final season in info.seasons)
+            if (!seasonGone || season.number != emptied) season,
+        ],
+        episodesBySeason: remaining,
+        isDvrRecording: info.isDvrRecording,
+      );
+      if (seasonGone && _selectedSeason == emptied) _selectedSeason = null;
+    });
   }
 
   void _playEpisode(Episode episode, {double? startPosition}) {
@@ -393,9 +459,11 @@ class _SeriesDetailsBody extends StatelessWidget {
     required this.onEpisodeSelected,
     required this.onMarkEpisode,
     required this.onMarkSeason,
+    this.onDeleteRecording,
     this.onOpenRelated,
     this.onTapMember,
     this.scrollController,
+    this.favoriteButton,
   });
 
   final SeriesInfo info;
@@ -421,8 +489,10 @@ class _SeriesDetailsBody extends StatelessWidget {
   final void Function(Episode episode, {required bool watched}) onMarkEpisode;
   final void Function(List<Episode> episodes, {required bool watched})
   onMarkSeason;
+  final void Function(Episode episode)? onDeleteRecording;
   final ValueChanged<RelatedItem>? onOpenRelated;
   final ValueChanged<CastMember>? onTapMember;
+  final Widget? favoriteButton;
 
   List<int> get _seasonNumbers {
     final numbers = <int>{
@@ -669,7 +739,7 @@ class _SeriesDetailsBody extends StatelessWidget {
       fallbackPosterUrl: trimmedOrNull(info.series.coverUrl),
       meta: _seriesMetaInfo(context, target, description, plotMaxWidth),
       primaryActions: _primaryActions(context, target),
-      trailingActions: [?_trailerButton(context)],
+      trailingActions: [?_trailerButton(context), ?favoriteButton],
       richCast: info.series.richCast,
       castSemanticLabel: AppLocalizations.of(context).seriesCast,
       richRelated: info.series.related,
@@ -686,6 +756,7 @@ class _SeriesDetailsBody extends StatelessWidget {
       onEpisodeSelected: onEpisodeSelected,
       onMarkEpisode: onMarkEpisode,
       onMarkSeason: onMarkSeason,
+      onDeleteRecording: onDeleteRecording,
       onExitTop: playFocusNode.requestFocus,
       scrollController: scrollController,
     );
@@ -702,11 +773,13 @@ class _SeriesDetailsBody extends StatelessWidget {
         ? info.seasons.length
         : info.episodesBySeason.length;
     final avgRuntime = _averageRuntimeLabel;
-    final chips = <String>[
-      ?info.series.genre,
-      if (seasonCount > 0) '$seasonCount ${l.seriesSeasons}',
-      if (info.series.rating != null) formatRating(info.series.rating!),
-      ?avgRuntime,
+    final chips = <MetaChipData>[
+      if (info.isDvrRecording) MetaChipData.recording(l.detailDvrBadge),
+      if (info.series.genre case final genre?) MetaChipData.genre(genre),
+      if (seasonCount > 0)
+        MetaChipData.seasons('$seasonCount ${l.seriesSeasons}'),
+      if (info.series.rating != null) MetaChipData.rating(info.series.rating!),
+      if (avgRuntime != null) MetaChipData.runtime(avgRuntime),
     ];
 
     // The play / start-over buttons are rendered separately (on the season

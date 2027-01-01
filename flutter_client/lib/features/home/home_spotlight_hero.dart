@@ -9,6 +9,8 @@ import 'package:m3u_tv/features/home/home_spotlight.dart';
 import 'package:m3u_tv/features/sports/sports_fixture_card.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
+import 'package:m3u_tv/shared/app_palette.dart';
 import 'package:m3u_tv/shared/auto_scroll_text.dart';
 import 'package:m3u_tv/shared/cached_backdrop_image.dart';
 import 'package:m3u_tv/shared/dominant_backdrop_color.dart';
@@ -39,7 +41,8 @@ class RichHomeLayout extends StatelessWidget {
   /// Pinned above the rows (the offline banner).
   final Widget? header;
 
-  /// Share of the pane the hero's text area takes.
+  /// Share of the pane the hero's text area takes, before what smaller
+  /// posters leave it.
   static const double heroFraction = 0.4;
 
   /// Height of the band where the rows fade into the hero. It overlaps the
@@ -51,10 +54,14 @@ class RichHomeLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = FontSizeScope.scaleOf(context);
-        final heroHeight = (constraints.maxHeight * heroFraction).clamp(
-          180.0 * scale,
-          constraints.maxHeight * 0.55,
-        );
+        // Posters are the tallest cards on Home at every size, so the hero
+        // can take all the height they save and any row still fits below it.
+        double heroHeightWith(double saved) =>
+            (constraints.maxHeight * heroFraction + saved).clamp(
+              180.0 * scale,
+              constraints.maxHeight * 0.55,
+            );
+        final heroHeight = heroHeightWith(posterRowHeightSaved(context));
         // Only the hero layers listen to the spotlight; the rows sit in a
         // sibling layer so a focus change never rebuilds the row list.
         return Stack(
@@ -77,7 +84,10 @@ class RichHomeLayout extends StatelessWidget {
                     left: 0,
                     right: 0,
                     height: heroHeight,
-                    child: _SpotlightInfo(spotlight: spotlight),
+                    child: _SpotlightInfo(
+                      spotlight: spotlight,
+                      extraHeight: heroHeight - heroHeightWith(0),
+                    ),
                   ),
                   Positioned(
                     top: MediaBrowsingMetrics.pagePadding,
@@ -185,7 +195,20 @@ class _DockedRowsState extends State<_DockedRows> {
     final column = _columnKey.currentContext?.findRenderObject();
     if (column is! RenderBox || !column.hasSize) return 0;
     final content = column.size.height + _padding.vertical;
-    return (content - _viewportHeight).clamp(0.0, double.infinity);
+    final contentOverflow = content - _viewportHeight;
+    // A short last row would otherwise stop below the fade band, leaving the
+    // row above it peeking out under the hero; let it dock like the others.
+    var lastRowTop = 0.0;
+    for (final key in _rowKeys.reversed) {
+      final row = key.currentContext?.findRenderObject();
+      if (row is! RenderBox || !row.hasSize || row.size.height == 0) continue;
+      lastRowTop = row.localToGlobal(Offset.zero, ancestor: column).dy;
+      break;
+    }
+    return (contentOverflow > lastRowTop ? contentOverflow : lastRowTop).clamp(
+      0.0,
+      double.infinity,
+    );
   }
 
   void _setOffset(double offset, Duration duration) {
@@ -440,7 +463,8 @@ class _SpotlightBackground extends StatefulWidget {
 }
 
 class _SpotlightBackgroundState extends State<_SpotlightBackground> {
-  Color? _tone;
+  /// The art's raw swatch; [build] shapes it into the wash tone.
+  Color? _swatch;
   String? _toneUrl;
 
   @override
@@ -464,14 +488,14 @@ class _SpotlightBackgroundState extends State<_SpotlightBackground> {
     // than flashing to nothing.) Called from initState/didUpdateWidget, so
     // the build that follows picks this up without a setState.
     if (url == null) {
-      _tone = null;
+      _swatch = null;
       return;
     }
     unawaited(
       resolveDominantBackdropColor(url).then((color) {
         // Keep the previous tone on failure rather than snapping to black.
         if (!mounted || _toneUrl != url || color == null) return;
-        setState(() => _tone = deepBackdropTone(color));
+        setState(() => _swatch = color);
       }),
     );
   }
@@ -482,6 +506,23 @@ class _SpotlightBackgroundState extends State<_SpotlightBackground> {
     final crests = spotlight?.backdropUrl == null
         ? spotlight?.crestUrls ?? const <String>[]
         : const <String>[];
+    // A non-media card (View all, DVR) previews where it leads instead.
+    final showcase =
+        spotlight != null &&
+        spotlight.backdropUrl == null &&
+        crests.isEmpty &&
+        (spotlight.artworkUrls.isNotEmpty || spotlight.icon != null);
+    // A showcase has no backdrop to carry the hero, so its wash is the
+    // brighter (vivid) tone. Icon-only cards have no image to take one from
+    // and glow in the theme colour (the palette's wash) instead.
+    final swatch =
+        _swatch ??
+        (showcase && spotlight.toneUrl == null
+            ? AppPaletteTheme.of(context).wash
+            : null);
+    final tone = swatch == null
+        ? null
+        : deepBackdropTone(swatch, vivid: showcase);
     final backdrop = RepaintBoundary(
       child: _EdgeFade(
         child: _CrossfadeBackdrop(
@@ -500,7 +541,7 @@ class _SpotlightBackgroundState extends State<_SpotlightBackground> {
         // the app's own gradient background shows through instead of a
         // solid fill with hard edges.
         TweenAnimationBuilder<Color?>(
-          tween: ColorTween(end: _tone ?? Colors.transparent),
+          tween: ColorTween(end: tone ?? Colors.transparent),
           duration: const Duration(milliseconds: 500),
           curve: Curves.easeOut,
           builder: (context, tone, _) {
@@ -545,6 +586,32 @@ class _SpotlightBackgroundState extends State<_SpotlightBackground> {
                   key: ValueKey(spotlight!.key),
                   urls: crests,
                   size: crestHeight * 0.78,
+                ),
+              ),
+            ),
+          ),
+        if (showcase && crestHeight > 0)
+          Positioned(
+            top: crestTop,
+            right: 0,
+            left: 0,
+            height: crestHeight,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: 0.6,
+                child: IgnorePointer(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _ShowcasePool(color: tone),
+                      _SpotlightShowcase(
+                        key: ValueKey(spotlight.key),
+                        spotlight: spotlight,
+                        height: crestHeight,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -599,6 +666,245 @@ class _SpotlightCrests extends StatelessWidget {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A soft pool of the art's colour behind a showcase, lifting the fanned
+/// cards or emblem off the dark wash. Lighter than the wash itself so the
+/// two read as depth rather than one flat tint.
+class _ShowcasePool extends StatelessWidget {
+  const _ShowcasePool({required this.color});
+
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = color == null
+        ? Colors.transparent
+        : HSLColor.fromColor(color!)
+              .withLightness(
+                (HSLColor.fromColor(color!).lightness + 0.14).clamp(0.0, 0.5),
+              )
+              .toColor();
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: target),
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeOut,
+      builder: (context, pool, _) {
+        final glow = pool ?? Colors.transparent;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              colors: [
+                glow.withValues(alpha: glow.a * 0.6),
+                glow.withValues(alpha: glow.a * 0.22),
+                glow.withValues(alpha: 0),
+              ],
+              stops: const [0, 0.5, 1],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// What a non-media card leads to, where backdrop art would be: its row's
+/// artwork fanned out like a hand of cards, or without any, the card's icon
+/// as a glowing emblem. Both ease in as the spotlight moves to the card.
+class _SpotlightShowcase extends StatelessWidget {
+  const _SpotlightShowcase({
+    super.key,
+    required this.spotlight,
+    required this.height,
+  });
+
+  final HomeSpotlight spotlight;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        // Shrinks, never overflows, when the hero is narrow
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: spotlight.artworkUrls.isEmpty
+                ? _emblem(context, t)
+                : _fan(t),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emblem(BuildContext context, double t) {
+    final primary = AppPaletteTheme.of(context).wash;
+    final size = height * 0.62;
+    final ring = size * 1.32;
+    return Transform.scale(
+      scale: 0.88 + 0.12 * t,
+      child: SizedBox.square(
+        dimension: ring,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  width: 1.5,
+                ),
+              ),
+              child: const SizedBox.expand(),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  center: const Alignment(-0.3, -0.4),
+                  radius: 1.1,
+                  colors: [
+                    primary.withValues(alpha: 0.5),
+                    primary.withValues(alpha: 0.12),
+                  ],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  width: 1.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: primary.withValues(alpha: 0.35),
+                    blurRadius: size * 0.45,
+                  ),
+                ],
+              ),
+              child: SizedBox.square(
+                dimension: size,
+                child: AppIcon(
+                  spotlight.icon,
+                  size: size * 0.42,
+                  color: Colors.white.withValues(alpha: 0.92),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fan(double t) {
+    final urls = spotlight.artworkUrls;
+    final shape = spotlight.artworkShape;
+    final (cardHeight, aspect) = switch (shape) {
+      SpotlightArtworkShape.poster => (height * 0.86, 2 / 3),
+      SpotlightArtworkShape.landscape => (height * 0.6, 16 / 9),
+      SpotlightArtworkShape.logo => (height * 0.5, 1.0),
+    };
+    final cardWidth = cardHeight * aspect;
+    final step =
+        cardWidth * (shape == SpotlightArtworkShape.landscape ? 0.42 : 0.56);
+    final center = (urls.length - 1) / 2;
+    // Outermost cards first, so the middle one ends up in front.
+    final order = List<int>.generate(urls.length, (i) => i)
+      ..sort(
+        (a, b) => (b - center).abs().compareTo((a - center).abs()),
+      );
+    return SizedBox(
+      width: cardWidth + step * (urls.length - 1) + cardWidth * 0.2,
+      height: cardHeight * 1.15,
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          for (final index in order)
+            Builder(
+              builder: (context) {
+                final offset = index - center;
+                return Transform.translate(
+                  offset: Offset(
+                    offset * step * t,
+                    offset.abs() * cardHeight * 0.05 * t,
+                  ),
+                  child: Transform.rotate(
+                    angle: offset * 0.07 * t,
+                    child: Transform.scale(
+                      scale: 1 - offset.abs() * 0.07,
+                      child: _ShowcaseCard(
+                        url: urls[index],
+                        width: cardWidth,
+                        height: cardHeight,
+                        isLogo: shape == SpotlightArtworkShape.logo,
+                        fallbackIcon: spotlight.icon ?? Icons.image_outlined,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShowcaseCard extends StatelessWidget {
+  const _ShowcaseCard({
+    required this.url,
+    required this.width,
+    required this.height,
+    required this.isLogo,
+    required this.fallbackIcon,
+  });
+
+  final String url;
+  final double width;
+  final double height;
+  final bool isLogo;
+  final IconData fallbackIcon;
+
+  static const double _radius = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = isLogo ? width * 0.16 : 0.0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isLogo ? const Color(0xFF1C1D24) : null,
+        borderRadius: BorderRadius.circular(_radius),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1.5,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x8C000000),
+            blurRadius: 28,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(inset),
+        child: ResilientMediaImage(
+          imageUrl: url,
+          fallbackIcon: fallbackIcon,
+          width: width - inset * 2,
+          height: height - inset * 2,
+          fit: isLogo ? BoxFit.contain : BoxFit.cover,
+          borderRadius: isLogo ? 0 : _radius,
+          backgroundColor: isLogo ? Colors.transparent : null,
         ),
       ),
     );
@@ -744,9 +1050,12 @@ class _CrossfadeBackdropState extends State<_CrossfadeBackdrop> {
 }
 
 class _SpotlightInfo extends StatelessWidget {
-  const _SpotlightInfo({required this.spotlight});
+  const _SpotlightInfo({required this.spotlight, required this.extraHeight});
 
   final HomeSpotlight? spotlight;
+
+  /// Height smaller posters gave the hero.
+  final double extraHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -774,6 +1083,7 @@ class _SpotlightInfo extends StatelessWidget {
                   builder: (context, constraints) => _SpotlightDetails(
                     spotlight: current,
                     maxHeight: constraints.maxHeight,
+                    extraHeight: extraHeight,
                   ),
                 ),
         ),
@@ -783,10 +1093,18 @@ class _SpotlightInfo extends StatelessWidget {
 }
 
 class _SpotlightDetails extends StatelessWidget {
-  const _SpotlightDetails({required this.spotlight, required this.maxHeight});
+  const _SpotlightDetails({
+    required this.spotlight,
+    required this.maxHeight,
+    required this.extraHeight,
+  });
 
   final HomeSpotlight spotlight;
   final double maxHeight;
+
+  /// The part of [maxHeight] that smaller posters gave the hero. It all goes
+  /// to the plot, so the title keeps its size and less of the plot scrolls.
+  final double extraHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -794,6 +1112,10 @@ class _SpotlightDetails extends StatelessWidget {
     final scale = FontSizeScope.scaleOf(context);
     final width = MediaQuery.sizeOf(context).width;
     final muted = theme.colorScheme.onSurfaceVariant;
+    final logoMaxHeight = ((maxHeight - extraHeight) * 0.32).clamp(
+      40.0,
+      120.0 * scale,
+    );
     final hasKicker =
         spotlight.badge != null ||
         spotlight.kicker != null ||
@@ -812,12 +1134,34 @@ class _SpotlightDetails extends StatelessWidget {
               _SpotlightKicker(spotlight: spotlight),
               SizedBox(height: 8 * scale),
             ],
-            ItemTitleHeading(
-              name: spotlight.title,
-              clearLogoUrl: spotlight.clearLogoUrl,
-              logoMaxHeight: (maxHeight * 0.32).clamp(40.0, 120.0 * scale),
-              maxLines: 2,
-            ),
+            if (spotlight.largeTitle)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: logoMaxHeight),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    spotlight.title,
+                    maxLines: 1,
+                    style: theme.textTheme.displayLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.5,
+                      height: 1,
+                      color: Colors.white,
+                      shadows: const [
+                        Shadow(color: Color(0x66000000), blurRadius: 24),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              ItemTitleHeading(
+                name: spotlight.title,
+                clearLogoUrl: spotlight.clearLogoUrl,
+                logoMaxHeight: logoMaxHeight,
+                maxLines: 2,
+              ),
             if (spotlight.secondaryTitle != null) ...[
               SizedBox(height: 4 * scale),
               Text(
@@ -832,8 +1176,10 @@ class _SpotlightDetails extends StatelessWidget {
               Wrap(
                 spacing: MediaBrowsingMetrics.chipGap,
                 runSpacing: MediaBrowsingMetrics.chipGap,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  for (final chip in spotlight.chips) MetadataChip(label: chip),
+                  for (final chip in spotlight.chips)
+                    MetadataChip.fromData(chip),
                 ],
               ),
             ],
@@ -847,7 +1193,8 @@ class _SpotlightDetails extends StatelessWidget {
               Flexible(
                 child: AutoScrollText(
                   text: spotlight.plot!,
-                  maxLines: 3,
+                  // As many lines as fit once smaller posters leave room.
+                  maxLines: extraHeight > 0 ? null : 3,
                   style: theme.textTheme.bodyLarge?.copyWith(color: muted),
                 ),
               ),

@@ -7,6 +7,7 @@ import 'package:m3u_tv/features/multiview/multiview_controller.dart';
 import 'package:m3u_tv/features/multiview/multiview_grid_math.dart';
 import 'package:m3u_tv/features/player/playback_controls.dart'
     show isHandheldLayout;
+import 'package:m3u_tv/features/player/wakelock_controller.dart';
 import 'package:m3u_tv/l10n/app_localizations.dart';
 import 'package:m3u_tv/navigation/app_router.dart';
 import 'package:m3u_tv/navigation/content_actions.dart';
@@ -15,10 +16,12 @@ import 'package:m3u_tv/playback/playback_orchestrator.dart';
 import 'package:m3u_tv/playback/player_adapter.dart';
 import 'package:m3u_tv/providers/app_providers.dart';
 import 'package:m3u_tv/services/domain_models.dart';
+import 'package:m3u_tv/shared/app_icon.dart';
 import 'package:m3u_tv/shared/app_icons.dart';
 import 'package:m3u_tv/shared/app_loading_indicator.dart';
 import 'package:m3u_tv/shared/app_menu_dialog.dart';
 import 'package:m3u_tv/shared/app_modal.dart';
+import 'package:m3u_tv/shared/app_palette.dart';
 import 'package:m3u_tv/shared/gradient_border_effect.dart';
 import 'package:m3u_tv/shared/image_quality_scope.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,14 +32,28 @@ enum _LayoutMode { grid, featured, pip }
 ///
 /// D-pad movement follows which tile is audible (all others are muted);
 /// select just activates a tile as that audio source. Long-press opens a
-/// per-tile menu to reorder, feature one tile larger (<=3 streams), go
+/// per-tile menu to mute or unmute the grid, reorder, feature one tile larger (<=3 streams), go
 /// picture-in-picture (exactly 2 streams), drop a stream from the grid, or
 /// promote it to the normal full-screen player (reused unmodified via
 /// [ContentActions.onOpenPlayer]) — kept off direct select since opening a
 /// second native player on top of a grid tile's own was crashing/freezing
 /// playback on multiple platforms.
 class MultiviewScreen extends ConsumerStatefulWidget {
-  const MultiviewScreen({super.key});
+  const MultiviewScreen({
+    this.channels,
+    this.title,
+    this.wakelockController = const PlatformWakelockController(),
+    super.key,
+  });
+
+  /// A saved multiview's channels, instead of the current selection. Changes
+  /// made in the grid then last only until it closes.
+  final List<Channel>? channels;
+
+  /// Shown in the header instead of "Multiview".
+  final String? title;
+
+  final WakelockController wakelockController;
 
   @override
   ConsumerState<MultiviewScreen> createState() => _MultiviewScreenState();
@@ -73,7 +90,16 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   int _primaryIndex = 0;
   MultiviewPipCorner _pipCorner = MultiviewPipCorner.bottomRight;
   int _nextPlayerSeq = 0;
-  bool _closing = false;
+  Future<void>? _closing;
+  bool _tileMenuOpen = false;
+  late final OpenMultiview _openMultiview;
+  bool _muted = false;
+
+  static const Duration _chromeHideDelay = Duration(seconds: 5);
+  static const Duration _chromeFadeDuration = Duration(milliseconds: 250);
+  final FocusNode _backFocusNode = FocusNode(debugLabel: 'multiview-back');
+  Timer? _chromeHideTimer;
+  bool _chromeVisible = true;
 
   // Set the first time [didChangeDependencies] finds a handheld (phone/
   // tablet) viewport, so dispose() knows whether it locked landscape here
@@ -85,7 +111,16 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   @override
   void initState() {
     super.initState();
-    for (final channel in ref.read(multiviewChannelsProvider)) {
+    // Held for as long as the grid is up, paused or not, like PlayerScreen:
+    // the grid is rendered through Flutter textures/platform views, so the
+    // OS can't tell video is on screen and would otherwise run the
+    // screensaver and sleep timer over live streams.
+    unawaited(widget.wakelockController.enable());
+    HardwareKeyboard.instance.addHandler(_handleKeyActivity);
+    _openMultiview = ref.read(openMultiviewProvider)..close = _closeForLink;
+    _restartChromeHideTimer();
+    for (final channel
+        in widget.channels ?? ref.read(multiviewChannelsProvider)) {
       _openTile(channel);
     }
   }
@@ -106,6 +141,11 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
 
   @override
   void dispose() {
+    unawaited(widget.wakelockController.disable());
+    HardwareKeyboard.instance.removeHandler(_handleKeyActivity);
+    if (_openMultiview.close == _closeForLink) _openMultiview.close = null;
+    _chromeHideTimer?.cancel();
+    _backFocusNode.dispose();
     if (_lockedLandscapeForHandheld) {
       unawaited(
         SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
@@ -117,15 +157,73 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
     super.dispose();
   }
 
+  // The header and tile labels sit on top of the video, so they fade out
+  // after a few idle seconds and any remote/key/pointer input brings them
+  // back. They stay up while a tile is being moved (the thicker border alone
+  // doesn't say which channel it is) and while there is nothing else to show.
+  bool get _showsChrome =>
+      _chromeVisible || _reorderingIndex != null || _tiles.isEmpty;
+
+  bool _handleKeyActivity(KeyEvent event) {
+    if (event is KeyUpEvent) return false;
+    // Deferred so the press that reveals the chrome is still handled against
+    // the hidden state: Up from the top row must not jump to a back button
+    // that wasn't on screen when the button was pressed.
+    scheduleMicrotask(_showChrome);
+    return false;
+  }
+
+  // False while the tile menu (or anything else) is on top, or while the
+  // grid is on its way out. Rebuilding focusable content under a dialog can
+  // pull focus out of it, so the chrome is left alone until this is current.
+  bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? true;
+
+  void _restartChromeHideTimer() {
+    _chromeHideTimer?.cancel();
+    _chromeHideTimer = Timer(_chromeHideDelay, _hideChrome);
+  }
+
+  void _showChrome() {
+    if (!mounted || !_isCurrentRoute) return;
+    _restartChromeHideTimer();
+    if (!_chromeVisible) setState(() => _chromeVisible = true);
+  }
+
+  void _hideChrome() {
+    if (!mounted || !_chromeVisible) return;
+    if (!_isCurrentRoute) {
+      _restartChromeHideTimer();
+      return;
+    }
+    if (_backFocusNode.hasFocus && _tiles.isNotEmpty) {
+      _tiles[_focusedIndex].focusNode.requestFocus();
+    }
+    setState(() => _chromeVisible = false);
+  }
+
+  bool _isTopRow(int index) => switch (_layoutMode) {
+    _LayoutMode.grid => index < multiviewGridColumns(_tiles.length),
+    _LayoutMode.featured =>
+      index == _primaryIndex || index == (_primaryIndex == 0 ? 1 : 0),
+    // PiP only exists with two tiles, and _handleDirection toggles between
+    // them on every direction before this is consulted.
+    _LayoutMode.pip => false,
+  };
+
+  Future<void> _closeForLink() async {
+    if (_tileMenuOpen) Navigator.of(context, rootNavigator: true).pop();
+    await _handleClose();
+  }
+
   // Same rationale as app_shell.dart's _closePlayer: a platform-view-backed
   // core can hold an unretained pointer into its own native view's layer,
   // so every tile's native teardown must finish before this route's own
   // pop unmounts those views, not after. Routed through PopScope (below)
   // rather than State.dispose(), which the framework calls synchronously
   // as the route is already being removed -- too late to delay anything.
-  Future<void> _handleClose() async {
-    if (_closing) return;
-    _closing = true;
+  Future<void> _handleClose() => _closing ??= _close();
+
+  Future<void> _close() async {
     await Future.wait([
       for (final tile in _tiles)
         tile.orchestrator?.dispose() ?? Future<void>.value(),
@@ -198,7 +296,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
     for (var i = 0; i < _tiles.length; i++) {
       final backend = _tiles[i].backend;
       if (backend != null) {
-        unawaited(backend.setVolume(i == _focusedIndex ? 1 : 0));
+        unawaited(backend.setVolume(!_muted && i == _focusedIndex ? 1 : 0));
       }
     }
   }
@@ -240,7 +338,9 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
 
   Future<void> _removeTile(int index) async {
     final tile = _tiles[index];
-    ref.read(multiviewControllerProvider).toggle(tile.channel);
+    if (widget.channels == null) {
+      ref.read(multiviewControllerProvider).toggle(tile.channel);
+    }
     // Wait for native teardown to actually finish before removing this
     // tile's platform view from the widget tree below -- a platform-view
     // backend's native core can hold an unretained pointer into that
@@ -297,7 +397,9 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         _reorderingIndex = target;
         if (_focusedIndex == index) _focusedIndex = target;
       });
-      ref.read(multiviewControllerProvider).reorder(index, target);
+      if (widget.channels == null) {
+        ref.read(multiviewControllerProvider).reorder(index, target);
+      }
       return true;
     }
     if (_layoutMode == _LayoutMode.pip && _tiles.length == 2) {
@@ -310,12 +412,21 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
       _tiles[index == 0 ? 1 : 0].focusNode.requestFocus();
       return true;
     }
+    // The header floats over the top row instead of sitting above it, so
+    // spatial traversal can't find the back button from there.
+    if (direction == TraversalDirection.up &&
+        _chromeVisible &&
+        _isTopRow(index)) {
+      _backFocusNode.requestFocus();
+      return true;
+    }
     return false;
   }
 
   Future<void> _showTileMenu(int index) async {
     final l10n = AppLocalizations.of(context);
     final count = _tiles.length;
+    _tileMenuOpen = true;
     final action = await showAppDialog<_TileMenuAction>(
       context: context,
       builder: (dialogContext) => AppMenuDialog(
@@ -359,6 +470,12 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                         Navigator.of(dialogContext).pop(_TileMenuAction.grid),
                   ),
                 _MenuOption(
+                  icon: _muted ? Icons.volume_up : Icons.volume_off,
+                  label: _muted ? l10n.multiviewUnmute : l10n.multiviewMute,
+                  onTap: () =>
+                      Navigator.of(dialogContext).pop(_TileMenuAction.mute),
+                ),
+                _MenuOption(
                   icon: Icons.fullscreen,
                   label: l10n.multiviewOpenFullscreen,
                   onTap: () => Navigator.of(
@@ -382,6 +499,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         ],
       ),
     );
+    _tileMenuOpen = false;
     if (!mounted) return;
     switch (action) {
       case _TileMenuAction.move:
@@ -398,6 +516,9 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         });
       case _TileMenuAction.grid:
         setState(() => _layoutMode = _LayoutMode.grid);
+      case _TileMenuAction.mute:
+        setState(() => _muted = !_muted);
+        _applyAudioFocus();
       case _TileMenuAction.fullscreen:
         unawaited(_openFullscreen(index));
       case _TileMenuAction.remove:
@@ -418,45 +539,105 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
         unawaited(_handleClose());
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF09090b),
+        backgroundColor: AppPaletteTheme.of(context).background,
         body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  24 * scale,
-                  16 * scale,
-                  24 * scale,
-                  8 * scale,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _showChrome(),
+            onPointerHover: (_) => _showChrome(),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: _tiles.isEmpty
+                      ? Center(child: Text(l10n.multiviewEmpty))
+                      : _buildLayout(),
                 ),
-                child: Row(
-                  children: [
-                    DpadFocusable(
-                      onSelect: () => Navigator.of(context).pop(),
-                      effects: const [
-                        GradientBorderEffect(
-                          borderRadius: BorderRadius.all(Radius.circular(50)),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: _buildHeader(l10n, scale),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(AppLocalizations l10n, double scale) {
+    final visible = _showsChrome;
+    // While hidden, a tap on the header strip only brings it back instead of
+    // landing on the tile underneath (or on the invisible back button).
+    return GestureDetector(
+      behavior: visible ? HitTestBehavior.deferToChild : HitTestBehavior.opaque,
+      onTap: visible ? null : _showChrome,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: ExcludeFocus(
+          excluding: !visible,
+          child: AnimatedOpacity(
+            opacity: visible ? 1 : 0,
+            duration: _chromeFadeDuration,
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xCC000000), Color(0x00000000)],
                         ),
-                      ],
-                      child: Padding(
-                        padding: EdgeInsets.all(8 * scale),
-                        child: Icon(AppIcons.back(context), size: 24 * scale),
                       ),
                     ),
-                    SizedBox(width: 16 * scale),
-                    Text(
-                      l10n.multiviewTitle,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: _tiles.isEmpty
-                    ? Center(child: Text(l10n.multiviewEmpty))
-                    : _buildLayout(),
-              ),
-            ],
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    24 * scale,
+                    16 * scale,
+                    24 * scale,
+                    24 * scale,
+                  ),
+                  child: Row(
+                    children: [
+                      DpadFocusable(
+                        focusNode: _backFocusNode,
+                        onSelect: () => Navigator.of(context).pop(),
+                        onDirection: (direction) {
+                          if (direction != TraversalDirection.down ||
+                              _tiles.isEmpty) {
+                            return false;
+                          }
+                          _tiles[_focusedIndex].focusNode.requestFocus();
+                          return true;
+                        },
+                        effects: const [
+                          GradientBorderEffect(
+                            borderRadius: BorderRadius.all(Radius.circular(50)),
+                          ),
+                        ],
+                        child: Padding(
+                          padding: EdgeInsets.all(8 * scale),
+                          child: AppIcon(
+                            AppIcons.back(context),
+                            size: 24 * scale,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 16 * scale),
+                      Text(
+                        widget.title ?? l10n.multiviewTitle,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -624,7 +805,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      AppIcon(
                         Icons.error_outline,
                         color: Colors.white,
                         size: 28 * scale,
@@ -652,20 +833,34 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
                 bottom: 8 * scale,
                 child: Row(
                   children: [
-                    Icon(
-                      isFocused ? Icons.volume_up : Icons.volume_off,
-                      size: 16 * scale,
-                      color: Colors.white,
+                    // The audible tile keeps its speaker icon while the
+                    // chrome is hidden, so it's still clear where the sound
+                    // is coming from.
+                    AnimatedOpacity(
+                      opacity: _showsChrome || isFocused ? 1 : 0,
+                      duration: _chromeFadeDuration,
+                      child: AppIcon(
+                        isFocused && !_muted
+                            ? Icons.volume_up
+                            : Icons.volume_off,
+                        size: 16 * scale,
+                        color: Colors.white,
+                        shadows: const [Shadow(blurRadius: 4)],
+                      ),
                     ),
                     SizedBox(width: 6 * scale),
                     Expanded(
-                      child: Text(
-                        tile.channel.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          shadows: [Shadow(blurRadius: 4)],
+                      child: AnimatedOpacity(
+                        opacity: _showsChrome ? 1 : 0,
+                        duration: _chromeFadeDuration,
+                        child: Text(
+                          tile.channel.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            shadows: [Shadow(blurRadius: 4)],
+                          ),
                         ),
                       ),
                     ),
@@ -688,7 +883,7 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
   }
 }
 
-enum _TileMenuAction { move, feature, pip, grid, fullscreen, remove }
+enum _TileMenuAction { move, feature, pip, grid, mute, fullscreen, remove }
 
 class _MenuOption extends StatelessWidget {
   const _MenuOption({
