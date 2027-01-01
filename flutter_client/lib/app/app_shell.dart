@@ -1651,6 +1651,8 @@ class AppShellState extends ConsumerState<AppShell>
         playing?.type == 'live' &&
         _playerLiveChannel?.id == item.id &&
         !_playerHasFailed) {
+      _expandPlayer();
+      runFrameIfBackgrounded();
       return;
     }
     // Live to live reuses the open player, like channel up/down. Anything
@@ -1664,6 +1666,9 @@ class AppShellState extends ConsumerState<AppShell>
     if (!mounted || superseded()) return;
     switch (item) {
       case Channel():
+        // The list browsed last needn't hold this channel, and channel up
+        // and down do nothing from outside their list.
+        _setChannelContext(_allChannelsContext);
         _openChannel(item);
       case VodItem():
         _openPlayerFromActions(

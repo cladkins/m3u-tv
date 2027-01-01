@@ -134,13 +134,6 @@ class DeepLinkRequest extends DeepLink {
   String toString() => 'DeepLinkRequest(${type.name}, $id)';
 }
 
-/// Receives `m3utv://` links the system opened the app with (tvOS, iOS,
-/// Android); a no-op where the native side has no channel.
-///
-/// Channel: `m3u_tv/deep_link`
-///   Dart -> native: `getInitialLink` (the link that arrived before Dart
-///   was listening, handed over once)
-///   Native -> Dart: `onLink` (url)
 /// Keeps `m3utv://` links away from the router. Flutter's own deep linking
 /// also offers a link as a page address, and go_router replaces the whole app
 /// with its "Page Not Found" for one. The platforms' manifests turn that off;
@@ -165,6 +158,13 @@ class DeepLinkRouteGuard with WidgetsBindingObserver {
       );
 }
 
+/// Receives `m3utv://` links the system opened the app with (tvOS, iOS,
+/// Android); a no-op where the native side has no channel.
+///
+/// Channel: `m3u_tv/deep_link`
+///   Dart -> native: `getInitialLink` (the link that arrived before Dart
+///   was listening, handed over once)
+///   Native -> Dart: `onLink` (url)
 class DeepLinkService {
   DeepLinkService({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(channelName);
