@@ -1083,8 +1083,13 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
     // SearchScreen's DpadTabBar + Expanded(TabBarView) structure, which
     // keeps the results in one direct DpadRegion-per-tab instead of nested
     // regions competing with a separate FocusScope for the channel grid.
+    // A channel number keeps the channels, unless none match it: a show can
+    // be called "1923" too.
+    final numberSearch = searchedChannelNumber(_query) != null;
     final showSearchActive =
-        widget.onSearchShows != null && _query.trim().length >= 2;
+        widget.onSearchShows != null &&
+        _query.trim().length >= 2 &&
+        !(numberSearch && (awaitingWindow || filtered.length > 0));
     final nav = MediaCategoryNav(
       key: _navKey,
       useSidebarLayout: widget.useSidebarLayout,
@@ -1348,6 +1353,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
           final isFav = _favoriteIds.contains(channel.id);
           return _ChannelRow(
             channel: channel,
+            showNumber: searchedChannelNumber(_query) != null,
             epg: epg,
             isFavorite: isFav,
             isRecording: recordingChannelIds.contains(channel.id),
@@ -1457,6 +1463,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen>
           final isFav = _favoriteIds.contains(channel.id);
           return ChannelGridTile(
             channel: channel,
+            showNumber: searchedChannelNumber(_query) != null,
             epg: epg,
             isFavorite: isFav,
             isRecording: recordingChannelIds.contains(channel.id),
@@ -1535,6 +1542,7 @@ class _ChannelRowPlaceholder extends StatelessWidget {
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
+    required this.showNumber,
     this.epg,
     required this.isFavorite,
     required this.isRecording,
@@ -1544,6 +1552,9 @@ class _ChannelRow extends StatelessWidget {
   });
 
   final Channel channel;
+
+  /// Puts the channel number before the name, for a search by number.
+  final bool showNumber;
   final EpgCurrentNext? epg;
   final bool isFavorite;
   final bool isRecording;
@@ -1595,7 +1606,9 @@ class _ChannelRow extends StatelessWidget {
                           ],
                           Expanded(
                             child: Text(
-                              channel.name,
+                              showNumber && channel.channelNumber != null
+                                  ? '${channel.channelNumber}  ${channel.name}'
+                                  : channel.name,
                               style: Theme.of(context).textTheme.titleSmall,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
