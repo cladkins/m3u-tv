@@ -101,3 +101,10 @@ export function randomHex(length: number): string {
   }
   return out;
 }
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function formatDay(epochSeconds: number): string {
+  const d = new Date(epochSeconds * 1000);
+  return `${DAYS[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}`;
+}

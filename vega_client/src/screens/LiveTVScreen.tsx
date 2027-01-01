@@ -7,7 +7,9 @@ import { Focusable } from '../components/Focusable';
 import { strings } from '../i18n/strings';
 import { useRouter } from '../navigation/Router';
 import { NowNext } from '../services/epg';
+import { catchupDays } from '../services/catchup';
 import { resolveFavoriteChannels } from '../services/favoriteChannels';
+import { playlistKey } from '../services/playlists';
 import { readJson, StorageKeys, writeJson } from '../services/storage';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
@@ -19,10 +21,11 @@ const ROW_HEIGHT = s(112);
 const ROW_GAP = s(10);
 
 export function LiveTVScreen() {
-  const { client, catalog, epg } = useSession();
+  const { client, catalog, epg, playlistId } = useSession();
+  const categoryKey = playlistKey(StorageKeys.lastLiveCategory, playlistId);
   const { liveCategories, favorites, toggleFavorite } = useApp();
   const { push } = useRouter();
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [channels, setChannels] = useState<LiveStream[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,15 +40,16 @@ export function LiveTVScreen() {
     [liveCategories],
   );
 
+  // Locking categories can take the open one away.
+  const firstId = liveCategories[0] ? String(liveCategories[0].category_id) : ALL_ID;
+  const categoryId = selectedId === null || options.some((o) => o.id === selectedId) ? selectedId : firstId;
+
   const restored = useRef(false);
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
-    readJson<string>(StorageKeys.lastLiveCategory).then((saved) => {
-      const valid = saved && options.some((o) => o.id === saved);
-      setCategoryId(valid ? saved : liveCategories[0] ? String(liveCategories[0].category_id) : ALL_ID);
-    });
-  }, [options, liveCategories]);
+    readJson<string>(categoryKey).then((saved) => setSelectedId(saved ?? firstId));
+  }, [categoryKey, firstId]);
 
   // Favorite toggles only reload the list while the favorites view is open.
   const favoriteFilter = categoryId === FAVORITES_ID ? favorites.live : null;
@@ -79,9 +83,9 @@ export function LiveTVScreen() {
   }, [load]);
 
   const selectCategory = useCallback((id: string) => {
-    setCategoryId(id);
-    writeJson(StorageKeys.lastLiveCategory, id);
-  }, []);
+    setSelectedId(id);
+    writeJson(categoryKey, id);
+  }, [categoryKey]);
 
   // EPG loads for rows as they scroll into view, in one batch per change.
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
@@ -111,6 +115,16 @@ export function LiveTVScreen() {
     [push, channels],
   );
 
+  // A channel with catch-up has more to offer than its favorite star.
+  const openMenu = useCallback(
+    (channel: LiveStream) => {
+      if (catchupDays(channel) > 0) push({ name: 'channel', channel, channels });
+      else toggleFavorite('live', channel.stream_id);
+    },
+    [push, channels, toggleFavorite],
+  );
+  const hasCatchup = useMemo(() => channels.some((c) => catchupDays(c) > 0), [channels]);
+
   const renderItem = useCallback(
     ({ item, index }: { item: LiveStream; index: number }) => (
       <ChannelRow
@@ -119,17 +133,17 @@ export function LiveTVScreen() {
         favorite={favorites.live.has(item.stream_id)}
         preferred={index === 0}
         onPress={play}
-        onLongPress={(c) => toggleFavorite('live', c.stream_id)}
+        onLongPress={openMenu}
       />
     ),
     // epgVersion is a dependency so rows re-read the guide when new data lands.
-    [epg, favorites.live, play, toggleFavorite, epgVersion],
+    [epg, favorites.live, play, openMenu, epgVersion],
   );
 
   return (
     <View style={styles.root}>
       <CategoryBar options={options} selectedId={categoryId ?? ''} onSelect={selectCategory} />
-      <Text style={styles.hint}>{strings.favoriteHint}</Text>
+      <Text style={styles.hint}>{hasCatchup ? strings.liveMenuHint : strings.favoriteHint}</Text>
       {loading ? (
         <Loading />
       ) : error ? (

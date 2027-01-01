@@ -1,9 +1,10 @@
 import React from 'react';
-import { TextInput } from 'react-native';
+import { AppState, TextInput } from 'react-native';
 import { act } from 'react-test-renderer';
 import { App } from '../src/App';
+import { parentalControls } from '../src/services/parentalControls';
 import { updatePreferences, defaultPreferences } from '../src/services/preferences';
-import { focus, focusable, pressBack, render, select, settle, unmount, vega, visibleText } from './vegaMocks';
+import { focus, focusable, longPress, pressBack, pressKey, render, select, settle, unmount, vega, visibleText } from './vegaMocks';
 
 jest.mock('@amazon-devices/react-native-kepler', () => jest.requireActual('./vegaMocks').keplerMock());
 jest.mock('@amazon-devices/react-native-w3cmedia', () => ({
@@ -16,6 +17,8 @@ const mockEngines: Array<{
   currentTime: number;
   duration: number;
   url?: string;
+  audio: Array<{ id: string; selected: boolean }>;
+  text: Array<{ id: string; selected: boolean }>;
 }> = [];
 jest.mock('../src/player/VideoEngine', () => ({
   VideoEngine: class {
@@ -34,12 +37,36 @@ jest.mock('../src/player/VideoEngine', () => ({
     }
     attachSurface() {}
     attachCaptions() {}
+    audio = [
+      { id: 'a0', label: 'English', language: 'en', selected: true },
+      { id: 'a1', label: 'Español', language: 'es', selected: false },
+    ];
+    text = [{ id: 's0', label: 'English', language: 'en', selected: false }];
+    audioTracks() {
+      return this.audio;
+    }
+    subtitles() {
+      return this.text;
+    }
+    selectAudio(id: string) {
+      this.audio = this.audio.map((t) => ({ ...t, selected: t.id === id }));
+    }
+    selectSubtitles(id: string | null) {
+      this.text = this.text.map((t) => ({ ...t, selected: t.id === id }));
+    }
     async destroy() {}
   },
 }));
 const mockStorage = new Map<string, unknown>();
 jest.mock('../src/services/storage', () => ({
-  StorageKeys: { credentials: 'c', activeViewer: 'v', lastLiveCategory: 'l', preferences: 'p' },
+  StorageKeys: {
+    credentials: 'c',
+    activeViewer: 'v',
+    lastLiveCategory: 'l',
+    preferences: 'p',
+    playlists: 'pl',
+    parentalControls: 'pc',
+  },
   readJson: async (key: string) => mockStorage.get(key) ?? null,
   writeJson: async (key: string, value: unknown) => void mockStorage.set(key, value),
   remove: async (key: string) => void mockStorage.delete(key),
@@ -64,6 +91,7 @@ let movieProgress: unknown = null;
 function respond({ action, params }: Call): unknown {
   switch (action) {
     case '':
+      if (params.username === 'broken') return { user_info: { auth: 0 } };
       return { user_info: { auth: 1 }, m3u_editor: { version: '1' } };
     case 'get_live_categories':
       return [{ category_id: '1', category_name: 'News' }];
@@ -78,7 +106,7 @@ function respond({ action, params }: Call): unknown {
     case 'get_live_streams':
       return [
         { stream_id: 1, name: 'ESPN 202', num: 7 },
-        { stream_id: 2, name: 'CNN', num: 202 },
+        { stream_id: 2, name: 'CNN', num: 202, tv_archive: 1, tv_archive_duration: 2 },
       ];
     case 'get_vod_streams':
       return params.category_id ? movies(params.category_id) : [...movies('1'), ...movies('2')];
@@ -102,14 +130,28 @@ function respond({ action, params }: Call): unknown {
       return recent;
     case 'get_progress':
       return movieProgress;
+    case 'get_epg_batch': {
+      const start = Math.floor(Date.now() / 1000) - 3 * 3600;
+      return { '2': [{ title: 'Earlier Show', start_timestamp: start, stop_timestamp: start + 3600 }] };
+    }
     default:
       return [];
   }
 }
 
+let clock = Date.now();
+
 beforeEach(() => {
   jest.useFakeTimers();
+  // Each test starts after the last one, as far as held keys are concerned.
+  clock += 3_600_000;
+  jest.setSystemTime(clock);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  appStateHandlers = [];
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, handler: (state: string) => void) => {
+    appStateHandlers.push(handler);
+    return { remove: () => (appStateHandlers = appStateHandlers.filter((h) => h !== handler)) };
+  }) as never);
   calls = [];
   recent = [];
   movieProgress = null;
@@ -132,8 +174,15 @@ beforeEach(() => {
 afterEach(async () => {
   await unmount();
   updatePreferences(defaultPreferences);
+  parentalControls.lock();
   jest.useRealTimers();
 });
+
+let appStateHandlers: Array<(state: string) => void> = [];
+const background = async () => {
+  await act(async () => appStateHandlers.forEach((handler) => handler('background')));
+  await settle(100);
+};
 
 const sentProgress = () => calls.filter((c) => c.action === 'update_progress').map((c) => c.body!);
 
@@ -296,4 +345,193 @@ it('applies and saves a poster size from Settings', async () => {
   await select(tree, 'Settings');
   await select(tree, 'Compact');
   expect(mockStorage.get('p')).toMatchObject({ posterSize: 'compact' });
+});
+
+describe('audio and subtitles', () => {
+  async function openMovie() {
+    const tree = await render(<App />);
+    await select(tree, 'Movies');
+    await settle(100);
+    await select(tree, 'Comedy');
+    await settle(100);
+    await select(tree, 'Movie 2-0');
+    await settle(100);
+    await select(tree, 'Play');
+    await play(10);
+    return tree;
+  }
+
+  it('switches tracks and remembers the language', async () => {
+    const tree = await openMovie();
+    await select(tree, 'Audio & subtitles');
+    await select(tree, 'Español');
+    expect(mockEngines[0].audio.find((t) => t.selected)?.id).toBe('a1');
+    expect(visibleText(tree)).not.toContain('Subtitles');
+    expect(mockStorage.get('p')).toMatchObject({ audioLanguage: 'es' });
+  });
+
+  it('applies the remembered languages to the next title', async () => {
+    mockStorage.set('p', { audioLanguage: 'es', subtitleLanguage: 'en' });
+    await openMovie();
+    expect(mockEngines[0].audio.find((t) => t.selected)?.id).toBe('a1');
+    expect(mockEngines[0].text[0].selected).toBe(true);
+  });
+
+  it('closes the list with Back, not the player', async () => {
+    const tree = await openMovie();
+    await select(tree, 'Audio & subtitles');
+    expect(pressBack()).toBe(true);
+    await settle(10);
+    expect(mockEngines).toHaveLength(1);
+    expect(visibleText(tree)).toContain('Audio & subtitles');
+  });
+});
+
+describe('catch-up', () => {
+  async function openEarlierShow() {
+    const tree = await render(<App />);
+    await select(tree, 'Live TV');
+    await settle(100);
+    await longPress(tree, 'CNN');
+    await settle(100);
+    await select(tree, 'Earlier Show');
+    await play(5, 0);
+    return tree;
+  }
+
+  it('replays an earlier programme and reports no progress for it', async () => {
+    const tree = await openEarlierShow();
+    expect(mockEngines[0].url).toMatch(/\/timeshift\/u\/p\/60\/\d+\/2\.ts/);
+    expect(visibleText(tree)).toContain('1:00:00');
+    await settle(20000);
+    expect(sentProgress()).toHaveLength(0);
+  });
+
+  it('gathers quick seeks into one new stream', async () => {
+    await openEarlierShow();
+    pressKey('forward');
+    pressKey('forward');
+    await settle(1000);
+    expect(mockEngines).toHaveLength(2);
+    const [first, second] = mockEngines.map((e) => e.url!.match(/timeshift\/u\/p\/(\d+)\/(\d+)/)!.slice(1).map(Number));
+    // 0:05 goes to 6:00, then to 11:00.
+    expect(second[1] - first[1]).toBe(11 * 60);
+    expect(second[0]).toBe(first[0] - 11);
+  });
+});
+
+describe('playlists', () => {
+  const saved = (usernames: string[]) => ({
+    activeId: usernames[0],
+    playlists: usernames.map((username) => ({
+      id: username,
+      credentials: { server: 'http://tv.example.com', username, password: 'p' },
+    })),
+  });
+
+  it('moves the old single sign-in into the list', async () => {
+    const tree = await render(<App />);
+    await select(tree, 'Settings');
+    expect(visibleText(tree)).toContain('u');
+    expect(mockStorage.has('c')).toBe(false);
+  });
+
+  it('switches to another one and starts on Home', async () => {
+    mockStorage.set('pl', saved(['one', 'two']));
+    const tree = await render(<App />);
+    await select(tree, 'Settings');
+    calls = [];
+    await select(tree, 'two');
+    await settle(100);
+    expect(mockStorage.get('pl')).toMatchObject({ activeId: 'two' });
+    expect(calls.every((c) => c.params.username === 'two')).toBe(true);
+    expect(visibleText(tree)).not.toContain('Parental controls');
+  });
+
+  it('stays where it is when the other one fails', async () => {
+    mockStorage.set('pl', saved(['one', 'broken']));
+    const tree = await render(<App />);
+    await select(tree, 'Settings');
+    await select(tree, 'broken');
+    await settle(100);
+    expect(mockStorage.get('pl')).toMatchObject({ activeId: 'one' });
+    expect(visibleText(tree).join()).toContain('Sign-in failed');
+  });
+
+  it('removing the last one signs out', async () => {
+    const tree = await render(<App />);
+    await select(tree, 'Settings');
+    await select(tree, 'Sign out');
+    await settle(100);
+    expect(visibleText(tree)).toContain('Connect to M3U Editor');
+  });
+});
+
+describe('parental controls', () => {
+  const enter = async (tree: Awaited<ReturnType<typeof render>>, pin: string) => {
+    for (const digit of pin) await select(tree, digit);
+    await select(tree, 'OK');
+  };
+
+  async function lockComedy() {
+    const tree = await render(<App />);
+    await select(tree, 'Settings');
+    await select(tree, 'Set up');
+    await enter(tree, '2468');
+    await enter(tree, '2468');
+    await select(tree, 'Movies');
+    await select(tree, 'Comedy');
+    await settle(100);
+    pressBack();
+    await settle(100);
+    return tree;
+  }
+
+  it('hides a locked category and its titles until the PIN is entered', async () => {
+    const tree = await lockComedy();
+    await select(tree, 'Search');
+    await act(async () => tree.root.findByType(TextInput).props.onChangeText('Movie'));
+    await settle(1000);
+    expect(visibleText(tree)).toContain('Movie 1-0');
+    expect(visibleText(tree)).not.toContain('Movie 2-0');
+    await select(tree, 'Movies');
+    await settle(100);
+    expect(visibleText(tree)).not.toContain('Comedy');
+
+    await select(tree, 'Settings');
+    await select(tree, 'Show locked categories');
+    await enter(tree, '1111');
+    expect(visibleText(tree)).toContain('Wrong PIN.');
+    await enter(tree, '2468');
+    await select(tree, 'Movies');
+    await settle(100);
+    expect(visibleText(tree)).toContain('Comedy');
+  });
+
+  it('keeps locked titles out of Continue watching', async () => {
+    recent = [
+      { content_type: 'vod', stream_id: 200, title: 'Locked film', position_seconds: 60 },
+      { content_type: 'vod', stream_id: 100, title: 'Open film', position_seconds: 60 },
+    ];
+    const tree = await lockComedy();
+    await select(tree, 'Home');
+    await settle(100);
+    expect(visibleText(tree)).toContain('Open film');
+    expect(visibleText(tree)).not.toContain('Locked film');
+  });
+
+  it('leaves an unlocked page when the app goes to the background', async () => {
+    const tree = await lockComedy();
+    await select(tree, 'Show locked categories');
+    await enter(tree, '2468');
+    await select(tree, 'Movies');
+    await settle(100);
+    await select(tree, 'Comedy');
+    await settle(100);
+    await select(tree, 'Movie 2-0');
+    await settle(100);
+    await background();
+    expect(visibleText(tree)).toContain('Home');
+    expect(visibleText(tree)).not.toContain('Movie 2-0');
+  });
 });

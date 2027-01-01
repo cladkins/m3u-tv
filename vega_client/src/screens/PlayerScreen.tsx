@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { HWEvent, useTVEventHandler } from '@amazon-devices/react-native-kepler';
 import { KeplerCaptionsView, KeplerVideoSurfaceView } from '@amazon-devices/react-native-w3cmedia';
 import { PlayRequest } from '../api/types';
 import { AppButton, ProgressBar } from '../components/common';
 import { strings } from '../i18n/strings';
 import { useBackInterceptor, useRouter } from '../navigation/Router';
+import { preferredTrack, TrackOption } from '../player/tracks';
+import { Focusable } from '../components/Focusable';
+import { catchupSeek } from '../services/catchup';
+import { parentalControls } from '../services/parentalControls';
 import { EpisodeRef, episodeRequest, nextEpisode } from '../player/episodes';
 import { ProgressReporter } from '../player/progress';
 import { VideoEngine } from '../player/VideoEngine';
 import { NowNext } from '../services/epg';
-import { getPreferences } from '../services/preferences';
+import { getPreferences, updatePreferences } from '../services/preferences';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { formatClock, formatDuration } from '../utils/text';
@@ -21,12 +25,18 @@ const PROGRESS_INTERVAL_MS = 10000;
 const SEEK_STEP = 10;
 const SKIP_STEP = 30;
 const UP_NEXT_SECONDS = 10;
+// Catch-up seeks by asking for the stream again, so presses are gathered first.
+const CATCHUP_STEP = 60;
+const CATCHUP_SKIP = 300;
+const CATCHUP_SEEK_DELAY_MS = 800;
 
 export function PlayerScreen({ request }: { request: PlayRequest }) {
   const { client, catalog, epg } = useSession();
   const { reportProgress } = useApp();
   const { pop, replaceTop } = useRouter();
   const isLive = request.type === 'live';
+  const { catchup } = request;
+  const catchupLength = catchup ? catchup.end - catchup.start : 0;
 
   const engineRef = useRef<VideoEngine | null>(null);
   // The surface outlives engines (a retry builds a new one), so its handles
@@ -37,10 +47,15 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [position, setPosition] = useState(request.startPosition ?? 0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(catchupLength);
   const [overlay, setOverlay] = useState(true);
   const [nowNext, setNowNext] = useState<NowNext | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // How far into the programme the current catch-up stream starts.
+  const [catchupOffset, setCatchupOffset] = useState(0);
+  const catchupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [tracks, setTracks] = useState<{ audio: TrackOption[]; subtitles: TrackOption[] }>({ audio: [], subtitles: [] });
+  const [choosingTracks, setChoosingTracks] = useState(false);
   const [upNext, setUpNext] = useState<EpisodeRef | null>(null);
   const pausedRef = useRef(false);
   const sendProgress = useRef<() => void>(() => undefined);
@@ -48,7 +63,10 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   overlayRef.current = overlay;
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const positionRef = useRef(position);
-  const durationRef = useRef(0);
+  // The stop sent for this player's last stream. A retry or a catch-up seek
+  // asks for the same one again, which a late stop would end.
+  const stopping = useRef<Promise<void>>(Promise.resolve());
+  const durationRef = useRef(catchupLength);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimer.current !== null) clearTimeout(hideTimer.current);
@@ -96,6 +114,7 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
     if (captionHandle.current) engine.attachCaptions(captionHandle.current);
     let cancelled = false;
     let started = false;
+    let tracksChosen = false;
     setLoading(true);
     setError(null);
 
@@ -113,6 +132,15 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       setError(null);
       pausedRef.current = false;
       setPaused(false);
+      if (!tracksChosen) {
+        tracksChosen = true;
+        const { audioLanguage, subtitleLanguage } = getPreferences();
+        const audio = preferredTrack(engine.audioTracks(), audioLanguage);
+        if (audio) engine.selectAudio(audio.id);
+        const subtitles = preferredTrack(engine.subtitles(), subtitleLanguage);
+        if (subtitles) engine.selectSubtitles(subtitles.id);
+      }
+      setTracks({ audio: engine.audioTracks(), subtitles: engine.subtitles() });
     });
     engine.on('pause', () => {
       pausedRef.current = true;
@@ -121,16 +149,20 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
     });
     engine.on('waiting', () => setLoading(true));
     engine.on('loadedmetadata', () => {
+      // A catch-up stream only knows its own length, not the programme's.
+      if (catchup) return;
       durationRef.current = engine.duration;
       setDuration(engine.duration);
     });
     engine.on('timeupdate', () => {
-      positionRef.current = engine.currentTime;
-      if (engine.duration !== durationRef.current) {
+      // A seek is waiting; the old position would undo it on screen.
+      if (catchupTimer.current !== null) return;
+      positionRef.current = catchupOffset + engine.currentTime;
+      if (!catchup && engine.duration !== durationRef.current) {
         durationRef.current = engine.duration;
         setDuration(engine.duration);
       }
-      if (overlayRef.current) setPosition(engine.currentTime);
+      if (overlayRef.current) setPosition(positionRef.current);
     });
     engine.on('ended', () => {
       if (isLive || cancelled) return;
@@ -147,8 +179,14 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       setError(engine.errorMessage ?? strings.playerError);
     });
 
-    const url = client.urlFor(request.type, request.streamId, request.extension);
-    engine.open(url, isLive ? undefined : request.startPosition).catch((e: unknown) => {
+    const url =
+      request.type === 'catchup'
+        ? client.catchupUrl(request.streamId, catchup!.start + catchupOffset, catchup!.end)
+        : client.urlFor(request.type, request.streamId, request.extension);
+    const opening = stopping.current.then(() =>
+      cancelled ? undefined : engine.open(url, isLive ? undefined : request.startPosition),
+    );
+    opening.catch((e: unknown) => {
       if (cancelled) return;
       clearTimeout(loadTimer);
       setLoading(false);
@@ -160,9 +198,17 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       clearTimeout(loadTimer);
       engineRef.current = null;
       engine.destroy();
-      client.stopStream(request.type, request.streamId);
+      stopping.current = client.stopStream(request.type, request.streamId);
     };
-  }, [client, request, isLive, pop, attempt, findNextEpisode]);
+  }, [client, request, isLive, catchup, catchupOffset, pop, attempt, findNextEpisode]);
+
+  useEffect(() => {
+    parentalControls.setWatching(true);
+    return () => {
+      parentalControls.setWatching(false);
+      if (catchupTimer.current !== null) clearTimeout(catchupTimer.current);
+    };
+  }, []);
 
   // Progress: every 10 s while playing, on pause, and on exit (VOD/episodes).
   useEffect(() => {
@@ -222,17 +268,42 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
     (delta: number) => {
       const engine = engineRef.current;
       if (!engine || isLive) return;
+      if (catchup) {
+        const step = Math.sign(delta) * (Math.abs(delta) >= SKIP_STEP ? CATCHUP_SKIP : CATCHUP_STEP);
+        const target = catchupSeek(positionRef.current, step, catchupLength);
+        positionRef.current = target;
+        setPosition(target);
+        if (catchupTimer.current !== null) clearTimeout(catchupTimer.current);
+        catchupTimer.current = setTimeout(() => {
+          catchupTimer.current = null;
+          setCatchupOffset(target);
+        }, CATCHUP_SEEK_DELAY_MS);
+        return;
+      }
       const target = engine.currentTime + delta;
       engine.seekTo(target);
       positionRef.current = target;
       setPosition(Math.max(0, target));
     },
-    [isLive],
+    [isLive, catchup, catchupLength],
   );
 
+  const chooseTracks = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    clearHideTimer();
+    setTracks({ audio: engine.audioTracks(), subtitles: engine.subtitles() });
+    setChoosingTracks(true);
+  }, [clearHideTimer]);
+
+  const closeTracks = useCallback(() => {
+    setChoosingTracks(false);
+    showOverlay();
+  }, [showOverlay]);
+
   useTVEventHandler((event: HWEvent) => {
-    // Up next has its own buttons, and nothing behind it is playing.
-    if (event.eventKeyAction !== 0 || upNext) return;
+    // Up next and the track list have their own buttons.
+    if (event.eventKeyAction !== 0 || upNext || choosingTracks) return;
     const engine = engineRef.current;
     switch (event.eventType) {
       case 'playpause':
@@ -280,6 +351,10 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
 
   useBackInterceptor(() => {
     if (upNext) return false;
+    if (choosingTracks) {
+      closeTracks();
+      return true;
+    }
     if (overlayRef.current && !error) {
       clearHideTimer();
       setOverlay(false);
@@ -331,7 +406,24 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
 
       {upNext ? <UpNext next={upNext} onPlay={playNext} onCancel={pop} /> : null}
 
-      {overlay && !error && !upNext ? (
+      {choosingTracks ? (
+        <TrackList
+          audio={tracks.audio}
+          subtitles={tracks.subtitles}
+          onAudio={(track) => {
+            engineRef.current?.selectAudio(track.id);
+            updatePreferences({ audioLanguage: track.language || null });
+            closeTracks();
+          }}
+          onSubtitles={(track) => {
+            engineRef.current?.selectSubtitles(track?.id ?? null);
+            updatePreferences({ subtitleLanguage: track?.language || null });
+            closeTracks();
+          }}
+        />
+      ) : null}
+
+      {overlay && !error && !upNext && !choosingTracks ? (
         <View style={styles.overlay}>
           <View style={styles.topBar}>
             <Text style={styles.title} numberOfLines={1}>
@@ -373,7 +465,9 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
               </View>
             )}
             <View style={styles.buttonRow}>
-              {!isLive ? <AppButton label={`−${SEEK_STEP}s`} onPress={() => seekBy(-SEEK_STEP)} /> : null}
+              {!isLive ? (
+                <AppButton label={catchup ? '−1 min' : `−${SEEK_STEP}s`} onPress={() => seekBy(-SEEK_STEP)} />
+              ) : null}
               <AppButton
                 label={paused ? strings.play : '❚❚'}
                 variant="primary"
@@ -383,10 +477,58 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
                   showOverlay();
                 }}
               />
-              {!isLive ? <AppButton label={`+${SEEK_STEP}s`} onPress={() => seekBy(SEEK_STEP)} /> : null}
+              {!isLive ? (
+                <AppButton label={catchup ? '+1 min' : `+${SEEK_STEP}s`} onPress={() => seekBy(SEEK_STEP)} />
+              ) : null}
+              {tracks.audio.length > 0 || tracks.subtitles.length > 0 ? (
+                <AppButton label={strings.playerTracks} onPress={chooseTracks} />
+              ) : null}
             </View>
           </View>
         </View>
+      ) : null}
+    </View>
+  );
+}
+
+interface TrackListProps {
+  audio: TrackOption[];
+  subtitles: TrackOption[];
+  onAudio: (track: TrackOption) => void;
+  onSubtitles: (track: TrackOption | null) => void;
+}
+
+function TrackList({ audio, subtitles, onAudio, onSubtitles }: TrackListProps) {
+  const row = (key: string, label: string, selected: boolean, preferred: boolean, onPress: () => void) => (
+    <Focusable
+      key={key}
+      onPress={onPress}
+      hasTVPreferredFocus={preferred}
+      style={(focused) => [styles.track, focused && styles.trackFocused]}
+    >
+      <Text style={styles.trackLabel} numberOfLines={1}>
+        {selected ? '✓  ' : '    '}
+        {label}
+      </Text>
+    </Focusable>
+  );
+  const off = !subtitles.some((t) => t.selected);
+  return (
+    <View style={styles.trackPanel}>
+      {audio.length > 0 ? (
+        <ScrollView style={styles.trackColumn}>
+          <Text style={styles.trackHeading}>{strings.playerAudio}</Text>
+          {audio.map((t) => row(t.id, t.label, t.selected, t.selected, () => onAudio(t)))}
+        </ScrollView>
+      ) : null}
+      {subtitles.length > 0 ? (
+        <ScrollView style={styles.trackColumn}>
+          <Text style={styles.trackHeading}>{strings.playerSubtitles}</Text>
+          {row('off', strings.playerSubtitlesOff, off, audio.length === 0 && off, () => onSubtitles(null))}
+          {subtitles.map((t) =>
+            row(t.id, t.label, t.selected, audio.length === 0 && t.selected, () => onSubtitles(t)),
+          )}
+        </ScrollView>
       ) : null}
     </View>
   );
@@ -489,6 +631,29 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     backgroundColor: colors.scrimDark,
   },
+  trackPanel: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    gap: spacing.xl,
+    backgroundColor: colors.scrimDark,
+    paddingHorizontal: spacing.safeHorizontal,
+    paddingVertical: spacing.safeVertical,
+    zIndex: 6,
+  },
+  trackColumn: { flex: 1 },
+  trackHeading: { color: colors.text, fontSize: fontSize.lg, fontWeight: '700', marginBottom: spacing.md },
+  track: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: s(14),
+    borderRadius: s(12),
+    marginBottom: spacing.xs,
+  },
+  trackFocused: { backgroundColor: colors.primary },
+  trackLabel: { color: colors.text, fontSize: fontSize.md },
   liveInfo: { gap: spacing.sm },
   liveRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   liveBadge: {

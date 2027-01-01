@@ -6,6 +6,8 @@ export const StorageKeys = {
   activeViewer: 'm3ue_tv_active_viewer',
   lastLiveCategory: 'm3ue_last_category',
   preferences: 'm3ue_preferences',
+  playlists: 'm3ue_playlists',
+  parentalControls: 'm3ue_parental_controls',
 } as const;
 
 type Store = Pick<typeof AsyncStorageStatic, 'getItem' | 'setItem' | 'removeItem'>;

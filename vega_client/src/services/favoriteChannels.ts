@@ -14,8 +14,11 @@ function slim(channel: LiveStream): LiveStream {
     name: channel.name,
     stream_icon: channel.stream_icon,
     category_id: channel.category_id,
+    category_ids: channel.category_ids,
     epg_channel_id: channel.epg_channel_id,
     num: channel.num,
+    tv_archive: channel.tv_archive,
+    tv_archive_duration: channel.tv_archive_duration,
   };
 }
 
@@ -41,7 +44,10 @@ export async function resolveFavoriteChannels(
   const missing: number[] = [];
   for (const id of ids) {
     const channel = catalog.knownLive(id) ?? byId.get(id);
-    if (channel) found.push(channel);
+    // Saved copies from before category_ids can't rule out a locked category.
+    const unsure = catalog.hidesChannels && !channel?.category_ids;
+    if (channel && catalog.isHidden(channel)) continue;
+    if (channel && !unsure) found.push(channel);
     else missing.push(id);
   }
 
@@ -52,6 +58,9 @@ export async function resolveFavoriteChannels(
     result = all.filter((channel) => ids.has(Number(channel.stream_id)));
   }
   result = [...result].sort((a, b) => a.name.localeCompare(b.name));
-  writeJson(key, result.map(slim));
+  // Locked favorites keep their copy for when they show again.
+  const shown = new Set(result.map((channel) => Number(channel.stream_id)));
+  const locked = saved.filter((c) => !shown.has(Number(c.stream_id)) && ids.has(Number(c.stream_id)) && catalog.isHidden(c));
+  writeJson(key, [...result, ...locked].map(slim));
   return result;
 }

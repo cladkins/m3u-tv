@@ -10,12 +10,14 @@ import React, {
 } from 'react';
 import { findNodeHandle, View } from 'react-native';
 import { BackHandler, FocusManager } from '@amazon-devices/react-native-kepler';
-import { PlayRequest, Series, VodStream } from '../api/types';
+import { LiveStream, PlayRequest, Series, VodStream } from '../api/types';
 
 export function focusView(view: View | null | undefined): boolean {
-  const tag = view ? findNodeHandle(view) : null;
-  if (tag === null) return false;
+  if (!view) return false;
   try {
+    // Throws for a view that has left the screen since.
+    const tag = findNodeHandle(view);
+    if (tag === null) return false;
     FocusManager.focus(tag);
     return true;
   } catch {
@@ -28,7 +30,11 @@ export type TabName = 'home' | 'live' | 'guide' | 'movies' | 'series' | 'search'
 export type StackRoute =
   | { name: 'movie'; movie: VodStream }
   | { name: 'series'; series: Series }
-  | { name: 'player'; request: PlayRequest };
+  | { name: 'player'; request: PlayRequest }
+  | { name: 'channel'; channel: LiveStream; channels: LiveStream[] }
+  | { name: 'addPlaylist' }
+  | { name: 'parental' }
+  | { name: 'unlock' };
 
 interface StackEntry {
   key: string;

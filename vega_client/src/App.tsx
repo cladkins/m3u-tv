@@ -4,6 +4,9 @@ import { useTVEventHandler } from '@amazon-devices/react-native-kepler';
 import { Loading } from './components/common';
 import { Sidebar } from './components/Sidebar';
 import { handleRemoteEvent } from './navigation/longPress';
+import { ChannelScreen } from './screens/ChannelScreen';
+import { ParentalScreen, UnlockScreen } from './screens/ParentalScreen';
+import { parentalControls } from './services/parentalControls';
 import { RouterProvider, ScreenKeyProvider, StackRoute, TabName, useRouter } from './navigation/Router';
 import { GuideScreen } from './screens/GuideScreen';
 import { HomeScreen } from './screens/HomeScreen';
@@ -45,6 +48,14 @@ function StackScreen({ route }: { route: StackRoute }) {
       return <SeriesDetailsScreen series={route.series} />;
     case 'player':
       return <PlayerScreen request={route.request} />;
+    case 'channel':
+      return <ChannelScreen channel={route.channel} channels={route.channels} />;
+    case 'addPlaylist':
+      return <LoginScreen adding />;
+    case 'parental':
+      return <ParentalScreen />;
+    case 'unlock':
+      return <UnlockScreen />;
   }
 }
 
@@ -79,19 +90,31 @@ function Shell() {
 
 function Root() {
   const { status } = useApp();
-  useTVEventHandler(handleRemoteEvent);
+  useTVEventHandler((event) => {
+    parentalControls.noteActivity();
+    handleRemoteEvent(event);
+  });
   if (status === 'booting') return <Loading />;
   if (status === 'signedOut') return <LoginScreen />;
   return <Shell />;
+}
+
+// Another playlist, or locking again, starts the screens over: nothing opened
+// before may stay on screen or within reach of Back.
+function Screens() {
+  const { screensKey } = useApp();
+  return (
+    <RouterProvider key={screensKey}>
+      <Root />
+    </RouterProvider>
+  );
 }
 
 export function App() {
   return (
     <View style={styles.app}>
       <AppProvider>
-        <RouterProvider>
-          <Root />
-        </RouterProvider>
+        <Screens />
       </AppProvider>
     </View>
   );

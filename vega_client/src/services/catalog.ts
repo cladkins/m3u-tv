@@ -1,5 +1,6 @@
 import { XtreamClient } from '../api/xtream';
 import { LiveStream, Series, SeriesInfo, VodInfo, VodStream } from '../api/types';
+import { CatalogKind, inCategories } from './parentalControls';
 
 const TTL_MS = 30 * 60 * 1000;
 
@@ -7,6 +8,10 @@ const TTL_MS = 30 * 60 * 1000;
 // server having no way to ask for fewer. A few at a time keeps a Fire TV Stick
 // from parsing many large lists at once.
 const PREVIEW_LOADS = 2;
+
+export type HiddenCategories = Record<CatalogKind, Set<string>>;
+
+export const NOTHING_HIDDEN: HiddenCategories = { live: new Set(), vod: new Set(), series: new Set() };
 
 interface Entry<T> {
   at: number;
@@ -17,12 +22,29 @@ interface Entry<T> {
 // so a large library never has to sit in memory all at once; search is the
 // one caller that asks for everything.
 export class CatalogCache {
-  private entries = new Map<string, Entry<unknown>>();
-  private liveById = new Map<number, LiveStream>();
   private previewsRunning = 0;
   private previewQueue: Array<() => void> = [];
 
-  constructor(private readonly client: XtreamClient) {}
+  constructor(
+    private readonly client: XtreamClient,
+    private readonly hidden: HiddenCategories = NOTHING_HIDDEN,
+    private readonly entries = new Map<string, Entry<unknown>>(),
+    private readonly liveById = new Map<number, LiveStream>(),
+  ) {}
+
+  // The same loaded lists, leaving out what is in the hidden categories. A new
+  // object, so screens holding the old one read their lists again.
+  withHidden(hidden: HiddenCategories): CatalogCache {
+    return new CatalogCache(this.client, hidden, this.entries, this.liveById);
+  }
+
+  private visible<T extends LiveStream | VodStream | Series>(
+    kind: CatalogKind,
+    list: Promise<T[]>,
+  ): Promise<T[]> {
+    const ids = this.hidden[kind];
+    return ids.size === 0 ? list : list.then((items) => items.filter((item) => !inCategories(item, ids)));
+  }
 
   private memo<T>(key: string, load: () => Promise<T>, force = false): Promise<T> {
     const existing = this.entries.get(key) as Entry<T> | undefined;
@@ -36,7 +58,7 @@ export class CatalogCache {
   }
 
   liveStreams(categoryId?: string, force = false): Promise<LiveStream[]> {
-    return this.memo(
+    const list = this.memo(
       `live:${categoryId ?? '*'}`,
       async () => {
         const list = await this.client.getLiveStreams(categoryId);
@@ -45,29 +67,51 @@ export class CatalogCache {
       },
       force,
     );
+    return this.visible('live', list);
+  }
+
+  get hidesChannels(): boolean {
+    return this.hidden.live.size > 0;
+  }
+
+  isHidden(channel: LiveStream): boolean {
+    return inCategories(channel, this.hidden.live);
   }
 
   // Channels already seen this session, from whichever lists were loaded.
   knownLive(streamId: number): LiveStream | undefined {
-    return this.liveById.get(streamId);
+    const channel = this.liveById.get(streamId);
+    return channel && this.isHidden(channel) ? undefined : channel;
   }
 
   vodStreams(categoryId?: string, force = false): Promise<VodStream[]> {
-    return this.memo(`vod:${categoryId ?? '*'}`, () => this.client.getVodStreams(categoryId), force);
+    return this.visible(
+      'vod',
+      this.memo(`vod:${categoryId ?? '*'}`, () => this.client.getVodStreams(categoryId), force),
+    );
   }
 
   series(categoryId?: string, force = false): Promise<Series[]> {
-    return this.memo(`series:${categoryId ?? '*'}`, () => this.client.getSeries(categoryId), force);
+    return this.visible(
+      'series',
+      this.memo(`series:${categoryId ?? '*'}`, () => this.client.getSeries(categoryId), force),
+    );
   }
 
   // The first titles of a category. Only those are kept in memory; the full
   // list is loaded (and kept) once the category itself is opened.
   vodPreview(categoryId: string, limit: number): Promise<VodStream[]> {
-    return this.preview(`vod:${categoryId}`, limit, () => this.client.getVodStreams(categoryId));
+    return this.visible(
+      'vod',
+      this.preview(`vod:${categoryId}`, limit, () => this.client.getVodStreams(categoryId)),
+    );
   }
 
   seriesPreview(categoryId: string, limit: number): Promise<Series[]> {
-    return this.preview(`series:${categoryId}`, limit, () => this.client.getSeries(categoryId));
+    return this.visible(
+      'series',
+      this.preview(`series:${categoryId}`, limit, () => this.client.getSeries(categoryId)),
+    );
   }
 
   private preview<T>(listKey: string, limit: number, load: () => Promise<T[]>): Promise<T[]> {
@@ -89,6 +133,22 @@ export class CatalogCache {
       await new Promise<void>((resolve) => this.previewQueue.push(resolve));
     }
     this.previewsRunning += 1;
+  }
+
+  // The ids in the given categories, without keeping their lists: what Continue
+  // watching has to leave out, as its entries don't say which category they
+  // are in.
+  async idsIn(kind: 'vod' | 'series', categoryIds: Set<string>): Promise<Set<number>> {
+    const ids = new Set<number>();
+    for (const categoryId of categoryIds) {
+      const found = await this.memo(`ids:${kind}:${categoryId}`, async () =>
+        kind === 'vod'
+          ? (await this.client.getVodStreams(categoryId)).map((m) => Number(m.stream_id))
+          : (await this.client.getSeries(categoryId)).map((x) => Number(x.series_id)),
+      );
+      for (const id of found) ids.add(id);
+    }
+    return ids;
   }
 
   vodInfo(vodId: number): Promise<VodInfo> {

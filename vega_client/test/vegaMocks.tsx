@@ -127,3 +127,10 @@ export async function select(tree: ReactTestRenderer, label: string): Promise<vo
   });
   await settle(10);
 }
+
+// Menu on the remote, which does what holding Select does.
+export async function longPress(tree: ReactTestRenderer, label: string): Promise<void> {
+  await focus(focusable(tree, label));
+  pressKey('menu');
+  await settle(10);
+}

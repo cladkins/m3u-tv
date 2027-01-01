@@ -1,46 +1,40 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { DeviceCode, pollForApproval, requestDeviceCode } from '../api/pairing';
-import { Credentials } from '../api/types';
 import { AppButton, TextField } from '../components/common';
 import { strings } from '../i18n/strings';
 import { useBackInterceptor } from '../navigation/Router';
-import { readJson, StorageKeys } from '../services/storage';
+import { playlistName } from '../services/playlists';
 import { useApp } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 
-export function LoginScreen() {
-  const { signIn } = useApp();
-  const [server, setServer] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+// `adding` is the same form for another playlist while signed in.
+export function LoginScreen({ adding = false }: { adding?: boolean }) {
+  const { signIn, playlists, activePlaylistId, switchPlaylist } = useApp();
+  // A login that stopped working is filled in to be corrected. Another
+  // playlist is usually on the same server.
+  const last = playlists.find((p) => p.id === activePlaylistId)?.credentials;
+  const [server, setServer] = useState(last?.server ?? '');
+  const [username, setUsername] = useState(adding ? '' : (last?.username ?? ''));
+  const [password, setPassword] = useState(adding ? '' : (last?.password ?? ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pairing, setPairing] = useState<DeviceCode | null>(null);
   const pairingCancelled = useRef(false);
 
-  useEffect(() => {
-    readJson<Credentials>(StorageKeys.credentials).then((saved) => {
-      if (!saved) return;
-      setServer(saved.server);
-      setUsername(saved.username);
-      setPassword(saved.password);
-    });
-  }, []);
-
   const connect = useCallback(
-    async (credentials: Credentials) => {
+    async (attempt: () => Promise<void>) => {
       setBusy(true);
       setError(null);
       try {
-        await signIn(credentials);
+        await attempt();
       } catch (e) {
         setError(e instanceof Error ? e.message : strings.errorGeneric);
       } finally {
         setBusy(false);
       }
     },
-    [signIn],
+    [],
   );
 
   const onSignIn = useCallback(() => {
@@ -48,8 +42,8 @@ export function LoginScreen() {
       setError(strings.loginMissingFields);
       return;
     }
-    connect({ server: server.trim(), username: username.trim(), password });
-  }, [server, username, password, connect]);
+    connect(() => signIn([{ credentials: { server: server.trim(), username: username.trim(), password } }]));
+  }, [server, username, password, connect, signIn]);
 
   const cancelPairing = useCallback(() => {
     pairingCancelled.current = true;
@@ -71,7 +65,7 @@ export function LoginScreen() {
       const outcome = await pollForApproval(server, code, () => pairingCancelled.current);
       if (pairingCancelled.current) return;
       setPairing(null);
-      if (outcome.kind === 'approved') await connect(outcome.credentials);
+      if (outcome.kind === 'approved') await connect(() => signIn(outcome.playlists));
       else if (outcome.kind === 'expired') setError(strings.loginPairExpired);
       else if (outcome.kind === 'denied') setError(strings.loginPairDenied);
     } catch (e) {
@@ -79,7 +73,7 @@ export function LoginScreen() {
       setBusy(false);
       setError(e instanceof Error ? e.message : strings.errorGeneric);
     }
-  }, [server, connect]);
+  }, [server, connect, signIn]);
 
   useEffect(() => () => {
     pairingCancelled.current = true;
@@ -129,6 +123,20 @@ export function LoginScreen() {
         <AppButton label={strings.loginSignIn} onPress={onSignIn} disabled={busy} />
         {busy ? <ActivityIndicator color={colors.primary} /> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        {!adding && playlists.length > 1 ? (
+          <>
+            <View style={styles.divider} />
+            <Text style={styles.subtitle}>{strings.loginSavedPlaylists}</Text>
+            {playlists.map((p) => (
+              <AppButton
+                key={p.id}
+                label={playlistName(p, playlists)}
+                onPress={() => connect(() => switchPlaylist(p.id))}
+                disabled={busy}
+              />
+            ))}
+          </>
+        ) : null}
       </View>
     </ScrollView>
   );

@@ -56,7 +56,7 @@ export async function requestDeviceCode(serverInput: string): Promise<DeviceCode
 }
 
 export type PairingOutcome =
-  | { kind: 'approved'; credentials: Credentials }
+  | { kind: 'approved'; playlists: Array<{ credentials: Credentials; name?: string }> }
   | { kind: 'expired' }
   | { kind: 'denied' }
   | { kind: 'cancelled' };
@@ -82,13 +82,14 @@ export async function pollForApproval(
     if (isCancelled()) return { kind: 'cancelled' };
     switch (data.status) {
       case 'approved': {
-        const first = data.playlists?.find((p) => p.username && p.password);
-        const username = first?.username ?? data.username;
-        const password = first?.password ?? data.password;
-        if (username && password) {
-          return { kind: 'approved', credentials: { server, username, password } };
-        }
-        return { kind: 'denied' };
+        // One code can approve several playlists; older editors send one login.
+        const approved = data.playlists?.length ? data.playlists : [data];
+        const playlists = approved.flatMap((p: { username?: string; password?: string; name?: string }) =>
+          p.username && p.password
+            ? [{ credentials: { server, username: p.username, password: p.password }, name: p.name }]
+            : [],
+        );
+        return playlists.length > 0 ? { kind: 'approved', playlists } : { kind: 'denied' };
       }
       case 'slow_down':
         interval = Number(data.interval) || interval + 5;

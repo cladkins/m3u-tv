@@ -14,7 +14,7 @@ const CARD_WIDTH = s(360);
 const CHANNEL_WIDTH = s(240);
 
 export function HomeScreen() {
-  const { client, catalog } = useSession();
+  const { client, catalog, hidden } = useSession();
   const { activeViewer, favorites, liveCategories, progressSaved } = useApp();
   const { push } = useRouter();
   const active = useScreenActive();
@@ -28,14 +28,28 @@ export function HomeScreen() {
     let cancelled = false;
     progressSaved()
       .then(() => client.getRecentlyWatched(activeViewer.ulid, 20))
-      .then((list) => {
-        if (!cancelled) setRecent(list.filter((p) => p.content_type === 'vod' || p.content_type === 'episode'));
+      .then(async (list) => {
+        const watched = list.filter((p) => p.content_type === 'vod' || p.content_type === 'episode');
+        const [movies, series] = await Promise.all([
+          catalog.idsIn('vod', hidden.vod),
+          catalog.idsIn('series', hidden.series),
+        ]);
+        if (cancelled) return;
+        setRecent(
+          watched.filter((p) =>
+            p.content_type === 'vod' ? !movies.has(Number(p.stream_id)) : !series.has(Number(p.series_id)),
+          ),
+        );
       })
-      .catch(() => undefined);
+      // Without the locked categories' titles, nothing says what has to stay
+      // hidden, so show none of it.
+      .catch(() => {
+        if (!cancelled && hidden.vod.size + hidden.series.size > 0) setRecent([]);
+      });
     return () => {
       cancelled = true;
     };
-  }, [client, activeViewer, active, progressSaved]);
+  }, [client, catalog, hidden, activeViewer, active, progressSaved]);
 
   useEffect(() => {
     let cancelled = false;

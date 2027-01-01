@@ -37,8 +37,11 @@ export interface LiveStream {
   name: string;
   stream_icon?: string;
   category_id?: string;
+  category_ids?: Array<string | number>;
   epg_channel_id?: string | null;
   num?: number;
+  tv_archive?: number | string;
+  tv_archive_duration?: number | string;
 }
 
 export interface VodStream {
@@ -46,6 +49,7 @@ export interface VodStream {
   name: string;
   stream_icon?: string;
   category_id?: string;
+  category_ids?: Array<string | number>;
   container_extension?: string;
   rating?: string | number;
   year?: string | number;
@@ -57,6 +61,7 @@ export interface Series {
   cover?: string;
   backdrop_path?: string[] | string;
   category_id?: string;
+  category_ids?: Array<string | number>;
   plot?: string;
   rating?: string | number;
   releaseDate?: string;
@@ -179,7 +184,7 @@ export interface Programme {
   end: number;
 }
 
-export type PlayableType = 'live' | 'vod' | 'episode';
+export type PlayableType = 'live' | 'vod' | 'episode' | 'catchup';
 
 export interface PlayRequest {
   type: PlayableType;
@@ -194,4 +199,6 @@ export interface PlayRequest {
   episodeNumber?: number;
   thumbnail?: string;
   channels?: LiveStream[];
+  // The programme a catch-up request replays, in epoch seconds.
+  catchup?: { start: number; end: number };
 }

@@ -3,6 +3,9 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppButton, SectionTitle } from '../components/common';
 import { Focusable } from '../components/Focusable';
 import { strings } from '../i18n/strings';
+import { useRouter } from '../navigation/Router';
+import { parentalControls } from '../services/parentalControls';
+import { playlistName } from '../services/playlists';
 import { Preferences, updatePreferences, usePreferences } from '../services/preferences';
 import { isPersistent, storageError } from '../services/storage';
 import { useApp, useSession } from '../state/AppContext';
@@ -18,7 +21,18 @@ function formatExpiry(value: unknown): string | undefined {
 
 export function SettingsScreen() {
   const { client, auth } = useSession();
-  const { viewers, activeViewer, selectViewer, refreshCatalog, signOut } = useApp();
+  const {
+    viewers,
+    activeViewer,
+    selectViewer,
+    refreshCatalog,
+    playlists,
+    activePlaylistId,
+    switchPlaylist,
+    removePlaylist,
+  } = useApp();
+  const { push } = useRouter();
+  const [switching, setSwitching] = useState(false);
   const preferences = usePreferences();
   const [message, setMessage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,9 +75,59 @@ export function SettingsScreen() {
               }
             }}
           />
-          <AppButton label={strings.settingsSignOut} onPress={signOut} />
+          <AppButton
+            label={playlists.length > 1 ? strings.settingsPlaylistRemove : strings.settingsSignOut}
+            onPress={() => activePlaylistId && removePlaylist(activePlaylistId)}
+          />
         </View>
         {message ? <Text style={styles.message}>{message}</Text> : null}
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle title={strings.settingsPlaylists} />
+        <View style={styles.viewers}>
+          {playlists.map((playlist) => {
+            const active = playlist.id === activePlaylistId;
+            return (
+              <Focusable
+                key={playlist.id}
+                disabled={switching}
+                onPress={async () => {
+                  if (active) return;
+                  setSwitching(true);
+                  setMessage(strings.settingsPlaylistConnecting);
+                  try {
+                    await switchPlaylist(playlist.id);
+                  } catch (e) {
+                    setMessage(e instanceof Error ? e.message : strings.errorGeneric);
+                    setSwitching(false);
+                  }
+                }}
+                style={(focused) => [styles.viewer, active && styles.viewerActive, focused && styles.viewerFocused]}
+              >
+                <Text style={styles.viewerName}>{playlistName(playlist, playlists)}</Text>
+              </Focusable>
+            );
+          })}
+          <AppButton label={strings.settingsPlaylistAdd} onPress={() => push({ name: 'addPlaylist' })} />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle title={strings.settingsParental} />
+        <View style={styles.viewers}>
+          <AppButton
+            label={parentalControls.hasPin ? strings.settingsParentalManage : strings.settingsParentalSetUp}
+            onPress={() => push({ name: 'parental' })}
+          />
+          {parentalControls.enabled ? (
+            parentalControls.isLocked ? (
+              <AppButton label={strings.settingsParentalUnlock} onPress={() => push({ name: 'unlock' })} />
+            ) : (
+              <AppButton label={strings.settingsParentalLock} onPress={() => parentalControls.lock()} />
+            )
+          ) : null}
+        </View>
       </View>
 
       {viewers.length > 1 ? (

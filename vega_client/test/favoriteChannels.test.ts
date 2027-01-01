@@ -48,3 +48,24 @@ describe('resolveFavoriteChannels', () => {
     expect(getLiveStreams).toHaveBeenCalledWith(undefined);
   });
 });
+
+describe('favorites in a locked category', () => {
+  const locked = { live: new Set(['9']), vod: new Set<string>(), series: new Set<string>() };
+  const all = [
+    { ...channel(1, 'Open'), category_id: '1', category_ids: [1] },
+    { ...channel(2, 'Locked'), category_id: '1', category_ids: [1, 9] },
+  ];
+
+  it('stay hidden, from the saved copy too, and come back when unlocked', async () => {
+    const { client, catalog, getLiveStreams } = setup(all);
+    client.credentials.username = 'locked-test';
+    const ids = new Set([1, 2]);
+    const names = async (c: CatalogCache) => (await resolveFavoriteChannels(client, c, ids)).map((x) => x.name);
+    expect(await names(catalog)).toEqual(['Locked', 'Open']);
+
+    const restarted = new CatalogCache(client);
+    expect(await names(restarted.withHidden(locked))).toEqual(['Open']);
+    expect(await names(restarted)).toEqual(['Locked', 'Open']);
+    expect(getLiveStreams).toHaveBeenCalledTimes(1);
+  });
+});

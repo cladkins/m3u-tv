@@ -4,7 +4,7 @@ const COMPLETED_RATIO = 0.9;
 
 export function buildProgress(request: PlayRequest, position: number, duration: number): ProgressUpdate | null {
   const pos = Math.floor(position);
-  if (request.type === 'live' || pos <= 0) return null;
+  if (request.type === 'live' || request.type === 'catchup' || pos <= 0) return null;
   const dur = Math.floor(duration);
   return {
     content_type: request.type,

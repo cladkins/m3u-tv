@@ -1,7 +1,10 @@
 import { VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
 import { logDecoderSupport } from './capabilities';
 import { probeStream } from './probe';
+import { groupAudioVariants, isSubtitleTrack, TrackOption, trackLabel } from './tracks';
+import { strings } from '../i18n/strings';
 import { safeRequire } from '../utils/safeRequire';
+
 export type EngineEvent = 'timeupdate' | 'playing' | 'pause' | 'waiting' | 'ended' | 'error' | 'loadedmetadata';
 
 let shakaModule: any = null;
@@ -190,6 +193,97 @@ export class VideoEngine {
       return text;
     } catch {
       return undefined;
+    }
+  }
+
+  // Shaka's audio tracks when it offers a choice, else the ones inside a file
+  // or a muxed stream. Empty when there is nothing to choose.
+  audioTracks(): TrackOption[] {
+    const groups = this.shakaAudio();
+    if (groups.length > 1) {
+      return groups.map((track, i) => ({
+        id: `shaka:${i}`,
+        label: trackLabel(track, i, strings.playerTrack),
+        language: track.language,
+        selected: track.active,
+      }));
+    }
+    const tracks = this.elementTracks<{ language: string; label: string; enabled: boolean }>('audioTracks');
+    if (tracks.length < 2) return [];
+    return tracks.map((track, i) => ({
+      id: `element:${i}`,
+      label: trackLabel(track, i, strings.playerTrack),
+      language: track.language,
+      selected: track.enabled,
+    }));
+  }
+
+  selectAudio(id: string) {
+    const [source, position] = id.split(':');
+    const index = Number(position);
+    if (source === 'element') {
+      const tracks = this.elementTracks<{ enabled: boolean }>('audioTracks');
+      // On before off, so there is never a moment with no audio track.
+      if (tracks[index]) tracks[index].enabled = true;
+      tracks.forEach((track, i) => {
+        if (i !== index) track.enabled = false;
+      });
+      return;
+    }
+    const groups = this.shakaAudio();
+    const chosen = groups[index];
+    if (!chosen) return;
+    const sharesLanguage = groups.filter((g) => g.language === chosen.language).length > 1;
+    if (sharesLanguage && chosen.label) this.shakaPlayer.selectVariantsByLabel(chosen.label);
+    else this.shakaPlayer.selectAudioLanguage(chosen.language);
+  }
+
+  subtitles(): TrackOption[] {
+    const describe = (source: string, track: { language: string; label?: string | null }, i: number) => ({
+      id: `${source}:${i}`,
+      label: trackLabel(track, i, strings.playerTrack),
+      language: track.language,
+    });
+    const visible = !!this.shakaPlayer?.isTextTrackVisible?.();
+    return [
+      ...this.shakaText().map((t, i) => ({ ...describe('shaka', t, i), selected: visible && t.active })),
+      ...this.elementText().map((t, i) => ({ ...describe('element', t, i), selected: t.mode === 'showing' })),
+    ];
+  }
+
+  // Null turns subtitles off.
+  selectSubtitles(id: string | null) {
+    const [source, position] = (id ?? '').split(':');
+    this.elementText().forEach((track, i) => {
+      track.mode = source === 'element' && i === Number(position) ? 'showing' : 'hidden';
+    });
+    if (!this.shakaPlayer) return;
+    const track = source === 'shaka' ? this.shakaText()[Number(position)] : undefined;
+    if (track) this.shakaPlayer.selectTextTrack(track);
+    this.shakaPlayer.setTextTrackVisibility(!!track);
+  }
+
+  private shakaAudio() {
+    return this.loaded && this.shakaPlayer ? groupAudioVariants(this.shakaPlayer.getVariantTracks()) : [];
+  }
+
+  private shakaText(): Array<{ language: string; label?: string | null; active: boolean }> {
+    return this.loaded && this.shakaPlayer ? this.shakaPlayer.getTextTracks() : [];
+  }
+
+  private elementText() {
+    return this.elementTracks<{ language: string; label: string; kind: string; mode: string }>('textTracks').filter(
+      isSubtitleTrack,
+    );
+  }
+
+  private elementTracks<T>(name: 'audioTracks' | 'textTracks'): T[] {
+    if (!this.loaded) return [];
+    try {
+      const list = this.video[name] as unknown as ArrayLike<T> | undefined;
+      return list ? Array.from({ length: list.length }, (_, i) => list[i]) : [];
+    } catch {
+      return [];
     }
   }
 

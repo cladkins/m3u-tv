@@ -7,6 +7,7 @@ import { Focusable } from '../components/Focusable';
 import { SIDEBAR_WIDTH } from '../components/Sidebar';
 import { strings } from '../i18n/strings';
 import { useRouter } from '../navigation/Router';
+import { canReplay, catchupRequest } from '../services/catchup';
 import { EpgStore } from '../services/epg';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
@@ -33,9 +34,11 @@ export function GuideScreen() {
   const { liveCategories } = useApp();
   const { push } = useRouter();
   const { width } = useWindowDimensions();
-  const [categoryId, setCategoryId] = useState<string>(() =>
-    liveCategories[0] ? String(liveCategories[0].category_id) : '',
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Locking categories can take the open one away.
+  const categoryId = liveCategories.some((c) => String(c.category_id) === selectedId)
+    ? (selectedId as string)
+    : String(liveCategories[0]?.category_id ?? '');
   const [channels, setChannels] = useState<LiveStream[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,10 +83,12 @@ export function GuideScreen() {
   const windowEnd = windowStart + WINDOW_MINUTES * 60;
 
   const play = useCallback(
-    (channel: LiveStream) =>
+    (channel: LiveStream, programme: Programme | null) =>
       push({
         name: 'player',
-        request: { type: 'live', streamId: channel.stream_id, title: channel.name, thumbnail: channel.stream_icon, channels },
+        request: programme && canReplay(channel, programme)
+          ? catchupRequest(channel, programme)
+          : { type: 'live', streamId: channel.stream_id, title: channel.name, thumbnail: channel.stream_icon, channels },
       }),
     [push, channels],
   );
@@ -118,7 +123,7 @@ export function GuideScreen() {
 
   return (
     <View style={styles.root}>
-      <CategoryBar options={options} selectedId={categoryId} onSelect={setCategoryId} />
+      <CategoryBar options={options} selectedId={categoryId} onSelect={setSelectedId} />
       <View style={styles.infoPanel}>
         <View style={styles.infoText}>
           <Text style={styles.infoTitle} numberOfLines={1}>
@@ -188,7 +193,7 @@ interface GuideRowProps {
   windowStart: number;
   windowEnd: number;
   pxPerSecond: number;
-  onPress: (channel: LiveStream) => void;
+  onPress: (channel: LiveStream, programme: Programme | null) => void;
   onCellFocus: (channel: LiveStream, programme: Programme | null) => void;
 }
 
@@ -220,7 +225,7 @@ const GuideRow = memo(function GuideRow({
             width={(windowEnd - windowStart) * pxPerSecond}
             left={0}
             live={false}
-            onPress={() => onPress(channel)}
+            onPress={() => onPress(channel, null)}
             onFocus={() => onCellFocus(channel, null)}
           />
         ) : (
@@ -230,11 +235,11 @@ const GuideRow = memo(function GuideRow({
             return (
               <GuideCell
                 key={p.start}
-                label={p.title}
+                label={canReplay(channel, p, nowSeconds) ? `↺ ${p.title}` : p.title}
                 width={(end - start) * pxPerSecond}
                 left={(start - windowStart) * pxPerSecond}
                 live={p.start <= nowSeconds && p.end > nowSeconds}
-                onPress={() => onPress(channel)}
+                onPress={() => onPress(channel, p)}
                 onFocus={() => onCellFocus(channel, p)}
               />
             );

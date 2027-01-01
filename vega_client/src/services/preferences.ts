@@ -9,12 +9,18 @@ export interface Preferences {
   browseLayout: BrowseLayout;
   posterSize: PosterSize;
   autoplayNext: boolean;
+  // The languages last chosen in the player. A null audio language leaves the
+  // stream's default; null subtitles are off.
+  audioLanguage: string | null;
+  subtitleLanguage: string | null;
 }
 
 export const defaultPreferences: Preferences = {
   browseLayout: 'list',
   posterSize: 'large',
   autoplayNext: true,
+  audioLanguage: null,
+  subtitleLanguage: null,
 };
 
 const BROWSE_LAYOUTS: BrowseLayout[] = ['list', 'rows'];
@@ -31,6 +37,8 @@ export function parsePreferences(raw: unknown): Preferences {
       ? (saved.posterSize as PosterSize)
       : defaultPreferences.posterSize,
     autoplayNext: typeof saved.autoplayNext === 'boolean' ? saved.autoplayNext : defaultPreferences.autoplayNext,
+    audioLanguage: typeof saved.audioLanguage === 'string' ? saved.audioLanguage : null,
+    subtitleLanguage: typeof saved.subtitleLanguage === 'string' ? saved.subtitleLanguage : null,
   };
 }
 

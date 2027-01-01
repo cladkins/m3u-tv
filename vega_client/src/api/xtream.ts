@@ -322,10 +322,17 @@ export class XtreamClient {
     return this.playbackUrl('series', episodeId, extension || 'mp4');
   }
 
-  urlFor(type: PlayableType, streamId: number, extension?: string): string {
+  urlFor(type: Exclude<PlayableType, 'catchup'>, streamId: number, extension?: string): string {
     if (type === 'live') return this.liveUrl(streamId);
     if (type === 'vod') return this.movieUrl(streamId, extension);
     return this.episodeUrl(streamId, extension);
+  }
+
+  // A past programme from `start` (epoch seconds, which the editor converts to
+  // its own time zone) to `end`.
+  catchupUrl(streamId: number, start: number, end: number): string {
+    const minutes = Math.max(1, Math.ceil((end - start) / 60));
+    return this.playbackUrl(`timeshift`, streamId, 'ts', `/${minutes}/${Math.floor(start)}`);
   }
 
   // Credentials go into the path unencoded, matching the Xtream URL scheme the
@@ -336,10 +343,15 @@ export class XtreamClient {
   // Player profile, as the Flutter web build does: Vega plays through MSE like
   // a browser, so it needs the editor's browser-compatible output (HLS or a
   // remux) rather than the provider's raw stream meant for VLC or Kodi.
-  private playbackUrl(kind: 'live' | 'movie' | 'series', id: number | string, extension: string): string {
+  private playbackUrl(
+    kind: 'live' | 'movie' | 'series' | 'timeshift',
+    id: number | string,
+    extension: string,
+    window = '',
+  ): string {
     const { server, username, password } = this.credentials;
     const base = server.replace(/\/player_api\.php$/i, '');
-    return `${base}/${kind}/${username}/${password}/${id}.${extension}?proxy=true&player=true&client_id=${this.sessionId}`;
+    return `${base}/${kind}/${username}/${password}${window}/${id}.${extension}?proxy=true&player=true&client_id=${this.sessionId}`;
   }
 
   async stopStream(type: PlayableType, streamId: number): Promise<void> {
@@ -347,7 +359,7 @@ export class XtreamClient {
     const base = server.replace(/\/player_api\.php$/i, '');
     const url = `${base}/api/tv/${encodeURIComponent(username)}/${encodeURIComponent(password)}/player-stream/stop`;
     const body: Record<string, unknown> = {
-      type: type === 'episode' ? 'series' : type,
+      type: type === 'episode' ? 'series' : type === 'catchup' ? 'live' : type,
       client_id: this.sessionId,
     };
     if (type === 'episode') body.episode_id = streamId;

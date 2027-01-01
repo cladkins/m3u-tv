@@ -24,7 +24,7 @@ describe('device pairing', () => {
     expect(code.intervalSeconds).toBe(3);
   });
 
-  it('polls through pending states and returns the first playlist login', async () => {
+  it('polls through pending states and returns every approved playlist', async () => {
     respond([
       { status: 'authorization_pending' },
       { status: 'approved', playlists: [{ username: 'u1', password: 'p1' }, { username: 'u2', password: 'p2' }] },
@@ -32,10 +32,10 @@ describe('device pairing', () => {
     const code = { userCode: 'A', deviceCode: 'd', verificationUri: '', intervalSeconds: 1, expiresAt: Date.now() + 60000 };
     const outcome = pollForApproval('tv.example.com', code, () => false);
     await jest.advanceTimersByTimeAsync(2500);
-    await expect(outcome).resolves.toEqual({
-      kind: 'approved',
-      credentials: { server: 'http://tv.example.com', username: 'u1', password: 'p1' },
+    const playlist = (n: number) => ({
+      credentials: { server: 'http://tv.example.com', username: `u${n}`, password: `p${n}` },
     });
+    await expect(outcome).resolves.toEqual({ kind: 'approved', playlists: [playlist(1), playlist(2)] });
   });
 
   it('stops on denial', async () => {

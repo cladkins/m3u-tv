@@ -13,14 +13,18 @@ A Fire TV client for [M3U Editor](https://github.com/m3ue/m3u-editor), built for
 - Favorites for channels, movies and series, synced to the server (hold Select or press Menu to toggle)
 - Search across channels, movies and series, and channels by number
 - Viewer switching in Settings
+- Several saved playlists, switched in Settings; one pairing code can add more than one
+- Parental controls: a PIN hides chosen categories, and those named like adult content, until it is entered
+- Catch-up: hold Select on a channel for its earlier programmes, or pick a past one in the guide
 - Player:
   - Streams are requested through M3U Editor's In-App Player profile, and the app follows the editor's redirect to see what comes back
   - HLS plays through Shaka Player; MPEG-TS feeds, movies and episodes play through the platform's native URL mode
+  - Audio and subtitle track selection, remembering the language
   - The next episode starts on its own when one ends (can be turned off)
   - Resume, ±10 s seek, and ±30 s skip with the remote's skip keys
   - Up/Down or Channel keys change channel during live playback
 
-Features of the Flutter app that this version doesn't have yet: DVR, multiview, sports, requests, AIOStreams, Trakt, catchup, multiple saved playlists, subtitle/audio track selection, and the non-English translations.
+Features of the Flutter app that this version doesn't have yet: DVR, multiview, sports, requests, AIOStreams, Trakt, notifications, and the non-English translations.
 
 ## Requirements
 
@@ -192,6 +196,8 @@ npm test
 - Credentials are stored in AsyncStorage (the app's private storage, not encrypted).
 - Keep the `@amazon-devices/*` version ranges in `package.json` as Amazon documents them (`~2.1.0` for AsyncStorage, for example). The SDK matches the written range against its own compatibility table and skips linking a library's native half when the range names a patch it doesn't know. The symptom is `NativeModule: AsyncStorage is null`; the build log shows `Skipping module lineage` and a `needs:` list without the library.
 - The Virtual Device decodes fewer formats than Fire TV hardware. Channels with Dolby AC-3 audio don't start there but play on a stick.
+- Catch-up streams can't be seeked in place. The player asks for the programme again from the new minute, and gathers quick presses into one request.
+- Parental controls hide content in the app. They don't protect the saved logins on the device.
 - `overrides` in `package.json` replaces vulnerable packages that Amazon's build tools pin. After changing them, run `npx react-native bundle-vega --build-type Release` and check that it completes.
 - The server has no paging for movies or series, so a category row downloads its whole category and keeps the first 12 titles. `CatalogCache` loads two categories at a time.
 - The package id matches the Android app (`dev.sparkison.tv`), so the Vega build can ship as a separate release track on the existing Appstore listing.
