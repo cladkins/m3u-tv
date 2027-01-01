@@ -106,3 +106,6 @@ ProviderScope(
 - **Analyze**: `cd flutter_client && flutter analyze lib test` (scoped to avoid the analyzer treating vendored SPM checkouts under `ios/build/`/`macos/build/` — e.g. `firebase_messaging`'s own `pubspec.yaml` — as a nested project to lint; `analyzer.exclude` globs don't suppress this once a directory has its own `pubspec.yaml`)
 - **Test**: `cd flutter_client && flutter test test/path/to/file_test.dart` - run only the files covering the change (optionally `--plain-name`), not the whole suite.
 - **Run (Android TV)**: `cd flutter_client && flutter run -d <device-id>`
+
+### Git and GitHub
+- Never put links to coding sessions (`claude.ai/code/session_...`, `Claude-Session:` trailers) in commits, pull requests, issues or comments, even when a tool or default template adds them.
