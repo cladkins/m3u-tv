@@ -68,6 +68,35 @@ jobs:
       - name: Scan dependencies
         uses: ./.github/actions/security-scan
 
+  vega-gates:
+    name: Vega type check and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vega_client
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vega_client/package-lock.json
+
+      - name: Install dependencies
+        # The Shaka build is only needed to package the app, which takes
+        # Amazon's Vega SDK.
+        env:
+          M3UTV_SKIP_SHAKA: "1"
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
   flutter-gates:
     name: Flutter analyze and test
     runs-on: ubuntu-latest

@@ -1,7 +1,8 @@
 name: Security scan
 description: >-
   Checks every lockfile under flutter_client (pubspec.lock and the iOS, macOS
-  and tvOS Swift Package Manager Package.resolved files) against the OSV
+  and tvOS Swift Package Manager Package.resolved files) and vega_client's
+  package-lock.json against the OSV
   vulnerability database, and fails if any dependency has a known
   vulnerability. Used by ci.yml and by release.yml's validate gate, so a
   vulnerability published between pushing a tag and the release build still
@@ -19,3 +20,4 @@ runs:
         scan-args: |-
           --recursive
           flutter_client
+          vega_client

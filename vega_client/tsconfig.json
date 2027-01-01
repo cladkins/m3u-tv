@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["jest", "@amazon-devices/react-native-kepler"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx"],
   "exclude": ["node_modules", "src/vendor"]
 }

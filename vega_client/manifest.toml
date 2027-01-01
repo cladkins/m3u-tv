@@ -3,7 +3,7 @@ schema-version = 1
 [package]
 id = "dev.sparkison.tv"
 title = "M3U TV"
-version = "0.1.0"
+version = "0.2.0"
 icon = "@image/app_icon.png"
 
 [os.version]
