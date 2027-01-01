@@ -50,20 +50,27 @@ export function LiveTVScreen() {
   // Favorite toggles only reload the list while the favorites view is open.
   const favoriteFilter = categoryId === FAVORITES_ID ? favorites.live : null;
 
+  // Categories can be switched faster than they load; only the last one asked
+  // for may fill the list.
+  const loadId = useRef(0);
   const load = useCallback(async () => {
     if (categoryId === null) return;
+    const id = ++loadId.current;
+    const show = (list: LiveStream[]) => {
+      if (id === loadId.current) setChannels(list);
+    };
     setLoading(true);
     setError(null);
     try {
       if (favoriteFilter) {
-        setChannels(await resolveFavoriteChannels(client, catalog, favoriteFilter, setChannels));
+        show(await resolveFavoriteChannels(client, catalog, favoriteFilter, show));
       } else {
-        setChannels(await catalog.liveStreams(categoryId === ALL_ID ? undefined : categoryId));
+        show(await catalog.liveStreams(categoryId === ALL_ID ? undefined : categoryId));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : strings.errorGeneric);
+      if (id === loadId.current) setError(e instanceof Error ? e.message : strings.errorGeneric);
     } finally {
-      setLoading(false);
+      if (id === loadId.current) setLoading(false);
     }
   }, [client, catalog, categoryId, favoriteFilter]);
 

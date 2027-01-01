@@ -6,8 +6,11 @@ import { PlayRequest } from '../api/types';
 import { AppButton, ProgressBar } from '../components/common';
 import { strings } from '../i18n/strings';
 import { useBackInterceptor, useRouter } from '../navigation/Router';
+import { EpisodeRef, episodeRequest, nextEpisode } from '../player/episodes';
+import { ProgressReporter } from '../player/progress';
 import { VideoEngine } from '../player/VideoEngine';
 import { NowNext } from '../services/epg';
+import { getPreferences } from '../services/preferences';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { formatClock, formatDuration } from '../utils/text';
@@ -17,10 +20,10 @@ const LOAD_TIMEOUT_MS = 20000;
 const PROGRESS_INTERVAL_MS = 10000;
 const SEEK_STEP = 10;
 const SKIP_STEP = 30;
-const COMPLETED_RATIO = 0.9;
+const UP_NEXT_SECONDS = 10;
 
 export function PlayerScreen({ request }: { request: PlayRequest }) {
-  const { client, epg } = useSession();
+  const { client, catalog, epg } = useSession();
   const { reportProgress } = useApp();
   const { pop, replaceTop } = useRouter();
   const isLive = request.type === 'live';
@@ -38,6 +41,9 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   const [overlay, setOverlay] = useState(true);
   const [nowNext, setNowNext] = useState<NowNext | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [upNext, setUpNext] = useState<EpisodeRef | null>(null);
+  const pausedRef = useRef(false);
+  const sendProgress = useRef<() => void>(() => undefined);
   const overlayRef = useRef(overlay);
   overlayRef.current = overlay;
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,6 +65,28 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
     showOverlay();
     return clearHideTimer;
   }, [showOverlay, clearHideTimer]);
+
+  const findNextEpisode = useCallback(async () => {
+    if (request.type !== 'episode' || !request.seriesId || !getPreferences().autoplayNext) return null;
+    try {
+      return nextEpisode(await catalog.seriesInfo(request.seriesId), request.streamId);
+    } catch {
+      return null;
+    }
+  }, [catalog, request]);
+
+  const playNext = useCallback(
+    (next: EpisodeRef) =>
+      replaceTop({
+        name: 'player',
+        request: episodeRequest(next, {
+          id: request.seriesId as number,
+          name: request.seriesName ?? '',
+          cover: request.thumbnail,
+        }),
+      }),
+    [replaceTop, request],
+  );
 
   // Engine lifecycle: one VideoEngine per mounted player (and per retry).
   useEffect(() => {
@@ -83,9 +111,14 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       clearTimeout(loadTimer);
       setLoading(false);
       setError(null);
+      pausedRef.current = false;
       setPaused(false);
     });
-    engine.on('pause', () => setPaused(true));
+    engine.on('pause', () => {
+      pausedRef.current = true;
+      setPaused(true);
+      sendProgress.current();
+    });
     engine.on('waiting', () => setLoading(true));
     engine.on('loadedmetadata', () => {
       durationRef.current = engine.duration;
@@ -100,7 +133,13 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       if (overlayRef.current) setPosition(engine.currentTime);
     });
     engine.on('ended', () => {
-      if (!isLive) pop();
+      if (isLive || cancelled) return;
+      sendProgress.current();
+      findNextEpisode().then((next) => {
+        if (cancelled) return;
+        if (next) setUpNext(next);
+        else pop();
+      });
     });
     engine.on('error', () => {
       clearTimeout(loadTimer);
@@ -123,33 +162,20 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       engine.destroy();
       client.stopStream(request.type, request.streamId);
     };
-  }, [client, request, isLive, pop, attempt]);
+  }, [client, request, isLive, pop, attempt, findNextEpisode]);
 
-  // Progress: every 10 s while playing and once more on exit (VOD/episodes).
+  // Progress: every 10 s while playing, on pause, and on exit (VOD/episodes).
   useEffect(() => {
     if (isLive) return undefined;
-    const send = () => {
-      const pos = Math.floor(positionRef.current);
-      if (pos <= 0) return;
-      const dur = Math.floor(durationRef.current);
-      reportProgress({
-        content_type: request.type === 'episode' ? 'episode' : 'vod',
-        stream_id: request.streamId,
-        position_seconds: pos,
-        duration_seconds: dur > 0 ? dur : undefined,
-        completed: dur > 0 && pos / dur >= COMPLETED_RATIO,
-        series_id: request.seriesId,
-        season_number: request.seasonNumber,
-        episode_number: request.episodeNumber,
-        title: request.seriesName ?? request.title,
-        episode_title: request.type === 'episode' ? request.title : undefined,
-        series_name: request.seriesName,
-        thumbnail_url: request.thumbnail,
-      });
-    };
-    const interval = setInterval(send, PROGRESS_INTERVAL_MS);
+    const reporter = new ProgressReporter(request, reportProgress);
+    const send = () => reporter.report(positionRef.current, durationRef.current);
+    sendProgress.current = send;
+    const interval = setInterval(() => {
+      if (!pausedRef.current) send();
+    }, PROGRESS_INTERVAL_MS);
     return () => {
       clearInterval(interval);
+      sendProgress.current = () => undefined;
       send();
     };
   }, [isLive, reportProgress, request]);
@@ -205,7 +231,8 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   );
 
   useTVEventHandler((event: HWEvent) => {
-    if (event.eventKeyAction !== 0) return;
+    // Up next has its own buttons, and nothing behind it is playing.
+    if (event.eventKeyAction !== 0 || upNext) return;
     const engine = engineRef.current;
     switch (event.eventType) {
       case 'playpause':
@@ -252,6 +279,7 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   });
 
   useBackInterceptor(() => {
+    if (upNext) return false;
     if (overlayRef.current && !error) {
       clearHideTimer();
       setOverlay(false);
@@ -301,7 +329,9 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
         </View>
       ) : null}
 
-      {overlay && !error ? (
+      {upNext ? <UpNext next={upNext} onPlay={playNext} onCancel={pop} /> : null}
+
+      {overlay && !error && !upNext ? (
         <View style={styles.overlay}>
           <View style={styles.topBar}>
             <Text style={styles.title} numberOfLines={1}>
@@ -358,6 +388,40 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
           </View>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+// Shown when an episode ends: plays the next one after a countdown.
+function UpNext({
+  next,
+  onPlay,
+  onCancel,
+}: {
+  next: EpisodeRef;
+  onPlay: (next: EpisodeRef) => void;
+  onCancel: () => void;
+}) {
+  const [seconds, setSeconds] = useState(UP_NEXT_SECONDS);
+  useEffect(() => {
+    if (seconds <= 0) {
+      onPlay(next);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSeconds((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds, next, onPlay]);
+  const number = Number(next.episode.episode_num);
+  return (
+    <View style={styles.errorBox}>
+      <Text style={styles.subtitle}>{strings.playerUpNext}</Text>
+      <Text style={styles.errorTitle}>{next.episode.title || strings.detailsEpisode(number)}</Text>
+      <Text style={styles.errorDetail}>{strings.detailsEpisodeShort(next.season, number)}</Text>
+      <Text style={styles.errorDetail}>{strings.playerUpNextIn(Math.max(0, seconds))}</Text>
+      <View style={styles.buttonRow}>
+        <AppButton label={strings.playerPlayNow} variant="primary" hasTVPreferredFocus onPress={() => onPlay(next)} />
+        <AppButton label={strings.playerCancel} onPress={onCancel} />
+      </View>
     </View>
   );
 }

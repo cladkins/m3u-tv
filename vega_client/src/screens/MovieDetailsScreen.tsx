@@ -3,7 +3,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Progress, VodInfo, VodStream } from '../api/types';
 import { AppButton, Loading, ProgressBar } from '../components/common';
 import { strings } from '../i18n/strings';
-import { useRouter } from '../navigation/Router';
+import { useRouter, useScreenActive } from '../navigation/Router';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { firstImage, formatDuration, toNumber, yearOf } from '../utils/text';
@@ -12,8 +12,9 @@ const RESUME_MIN_SECONDS = 30;
 
 export function MovieDetailsScreen({ movie }: { movie: VodStream }) {
   const { client, catalog } = useSession();
-  const { activeViewer, favorites, toggleFavorite } = useApp();
+  const { activeViewer, favorites, toggleFavorite, progressSaved } = useApp();
   const { push } = useRouter();
+  const active = useScreenActive();
   const [info, setInfo] = useState<VodInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -35,10 +36,10 @@ export function MovieDetailsScreen({ movie }: { movie: VodStream }) {
   }, [catalog, movie.stream_id]);
 
   useEffect(() => {
-    if (!activeViewer) return;
+    if (!activeViewer || !active) return;
     let cancelled = false;
-    client
-      .getProgress(activeViewer.ulid, 'vod', movie.stream_id)
+    progressSaved()
+      .then(() => client.getProgress(activeViewer.ulid, 'vod', movie.stream_id))
       .then((value) => {
         if (!cancelled) setProgress(value);
       })
@@ -46,7 +47,7 @@ export function MovieDetailsScreen({ movie }: { movie: VodStream }) {
     return () => {
       cancelled = true;
     };
-  }, [client, activeViewer, movie.stream_id]);
+  }, [client, activeViewer, active, progressSaved, movie.stream_id]);
 
   const details = info?.info ?? {};
   const title = details.name || info?.movie_data?.name || movie.name;

@@ -1,7 +1,16 @@
 import React, { ReactElement, useCallback, useMemo } from 'react';
 import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SIDEBAR_WIDTH } from './Sidebar';
+import { PosterSize } from '../services/preferences';
 import { s, spacing } from '../theme';
+
+// Posters across the content area, by the size chosen in Settings.
+export const POSTER_COLUMNS: Record<PosterSize, number> = { large: 6, normal: 7, compact: 9 };
+
+export function posterWidth(windowWidth: number, columns: number): number {
+  const contentWidth = windowWidth - SIDEBAR_WIDTH - spacing.lg * 2;
+  return Math.floor((contentWidth - spacing.md * (columns - 1)) / columns);
+}
 
 interface PosterGridProps<T> {
   data: T[];
@@ -25,8 +34,7 @@ export function PosterGrid<T>({
   const { width: windowWidth } = useWindowDimensions();
   const gap = spacing.md;
   const horizontalPadding = spacing.lg;
-  const contentWidth = windowWidth - SIDEBAR_WIDTH - horizontalPadding * 2;
-  const itemWidth = Math.floor((contentWidth - gap * (columns - 1)) / columns);
+  const itemWidth = posterWidth(windowWidth, columns);
 
   const rows = useMemo(() => {
     const out: T[][] = [];

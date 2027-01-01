@@ -3,6 +3,7 @@ import { XtreamClient } from '../api/xtream';
 import { AuthResponse, Category, Credentials, FavoriteContentType, ProgressUpdate, Viewer } from '../api/types';
 import { CatalogCache } from '../services/catalog';
 import { EpgStore } from '../services/epg';
+import { loadPreferences } from '../services/preferences';
 import { readJson, remove, StorageKeys, writeJson } from '../services/storage';
 
 type Status = 'booting' | 'signedOut' | 'ready';
@@ -30,6 +31,9 @@ interface AppContextValue {
   selectViewer: (viewer: Viewer) => Promise<void>;
   toggleFavorite: (type: FavoriteContentType, streamId: number) => Promise<void>;
   reportProgress: (update: ProgressUpdate) => Promise<void>;
+  // Resolves once every report so far has reached the server, so a screen
+  // reading progress right after the player closes sees the final position.
+  progressSaved: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
 }
 
@@ -48,6 +52,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [favorites, setFavorites] = useState<FavoriteSets>(emptyFavorites);
   const favoritesRef = useRef(favorites);
   favoritesRef.current = favorites;
+  const progressQueue = useRef<Promise<void>>(Promise.resolve());
 
   const loadFavorites = useCallback(async (client: XtreamClient, viewer: Viewer | null) => {
     if (!viewer) {
@@ -132,6 +137,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      await loadPreferences();
       const saved = await readJson<Credentials>(StorageKeys.credentials);
       if (!saved) {
         if (!cancelled) setStatus('signedOut');
@@ -181,16 +187,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const reportProgress = useCallback(
-    async (update: ProgressUpdate) => {
-      if (!session || !activeViewer) return;
-      try {
-        await session.client.updateProgress(activeViewer.ulid, update);
-      } catch {
+    (update: ProgressUpdate) => {
+      if (!session || !activeViewer) return Promise.resolve();
+      // In order, so an older position never lands after a newer one.
+      progressQueue.current = progressQueue.current
+        .then(() => session.client.updateProgress(activeViewer.ulid, update))
         // Progress is best effort; the next report carries the latest position.
-      }
+        .catch(() => undefined);
+      return progressQueue.current;
     },
     [session, activeViewer],
   );
+
+  const progressSaved = useCallback(() => progressQueue.current, []);
 
   const refreshCatalog = useCallback(async () => {
     if (!session) return;
@@ -213,6 +222,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectViewer,
       toggleFavorite,
       reportProgress,
+      progressSaved,
       refreshCatalog,
     }),
     [
@@ -229,6 +239,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectViewer,
       toggleFavorite,
       reportProgress,
+      progressSaved,
       refreshCatalog,
     ],
   );

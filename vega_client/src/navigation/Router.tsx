@@ -12,7 +12,7 @@ import { findNodeHandle, View } from 'react-native';
 import { BackHandler, FocusManager } from '@amazon-devices/react-native-kepler';
 import { PlayRequest, Series, VodStream } from '../api/types';
 
-function focusView(view: View | null | undefined): boolean {
+export function focusView(view: View | null | undefined): boolean {
   const tag = view ? findNodeHandle(view) : null;
   if (tag === null) return false;
   try {
@@ -48,6 +48,8 @@ interface RouterValue {
   setSidebarFocused: (focused: boolean) => void;
   addBackInterceptor: (interceptor: BackInterceptor) => () => void;
   rememberFocus: (screenKey: string, view: View) => void;
+  rememberedFocus: (screenKey: string) => View | undefined;
+  isSidebarFocused: () => boolean;
 }
 
 const RouterContext = createContext<RouterValue | null>(null);
@@ -146,6 +148,8 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       rememberFocus: (screenKey, view) => {
         focusMemory.current.set(screenKey, view);
       },
+      rememberedFocus: (screenKey) => focusMemory.current.get(screenKey),
+      isSidebarFocused: () => sidebarFocused.current,
     }),
     [tab, stack, setTab, push, replaceTop, pop],
   );
@@ -165,6 +169,14 @@ export function ScreenKeyProvider({ screenKey, children }: { screenKey: string; 
 
 export function useScreenKey(): string {
   return useContext(ScreenKeyContext);
+}
+
+// Whether the calling screen is the one on top. Screens stay mounted beneath
+// the player and detail pages, so they use this to refresh on the way back.
+export function useScreenActive(): boolean {
+  const { tab, stack } = useRouter();
+  const screenKey = useScreenKey();
+  return screenKey === (stack.length > 0 ? stack[stack.length - 1].key : `tab:${tab}`);
 }
 
 // Lets a screen consume Back before the router does (e.g. hide the player

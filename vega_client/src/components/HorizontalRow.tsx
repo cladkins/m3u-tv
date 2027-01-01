@@ -8,9 +8,11 @@ interface HorizontalRowProps<T> {
   data: T[];
   keyOf: (item: T) => string;
   renderItem: (item: T, index: number) => ReactElement;
+  // A last card after the items, such as View all.
+  footer?: ReactElement;
 }
 
-export function HorizontalRow<T>({ title, data, keyOf, renderItem }: HorizontalRowProps<T>) {
+export function HorizontalRow<T>({ title, data, keyOf, renderItem, footer }: HorizontalRowProps<T>) {
   if (data.length === 0) return null;
   return (
     <View style={styles.container}>
@@ -22,6 +24,7 @@ export function HorizontalRow<T>({ title, data, keyOf, renderItem }: HorizontalR
         data={data}
         keyExtractor={keyOf}
         renderItem={({ item, index }) => renderItem(item, index)}
+        ListFooterComponent={footer}
         contentContainerStyle={styles.content}
         showsHorizontalScrollIndicator={false}
         initialNumToRender={7}

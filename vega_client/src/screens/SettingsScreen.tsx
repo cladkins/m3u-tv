@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppButton, SectionTitle } from '../components/common';
 import { Focusable } from '../components/Focusable';
 import { strings } from '../i18n/strings';
+import { Preferences, updatePreferences, usePreferences } from '../services/preferences';
 import { isPersistent, storageError } from '../services/storage';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
@@ -18,6 +19,7 @@ function formatExpiry(value: unknown): string | undefined {
 export function SettingsScreen() {
   const { client, auth } = useSession();
   const { viewers, activeViewer, selectViewer, refreshCatalog, signOut } = useApp();
+  const preferences = usePreferences();
   const [message, setMessage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -86,6 +88,42 @@ export function SettingsScreen() {
       ) : null}
 
       <View style={styles.section}>
+        <SectionTitle title={strings.settingsAppearance} />
+        <Choice
+          label={strings.settingsBrowseLayout}
+          value={preferences.browseLayout}
+          options={[
+            ['list', strings.settingsBrowseLayoutList],
+            ['rows', strings.settingsBrowseLayoutRows],
+          ]}
+          onSelect={(browseLayout) => updatePreferences({ browseLayout })}
+        />
+        <Choice
+          label={strings.settingsPosterSize}
+          value={preferences.posterSize}
+          options={[
+            ['large', strings.settingsPosterSizeLarge],
+            ['normal', strings.settingsPosterSizeNormal],
+            ['compact', strings.settingsPosterSizeCompact],
+          ]}
+          onSelect={(posterSize) => updatePreferences({ posterSize })}
+        />
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle title={strings.settingsPlayback} />
+        <Choice
+          label={strings.settingsAutoplayNext}
+          value={preferences.autoplayNext}
+          options={[
+            [true, strings.settingsOn],
+            [false, strings.settingsOff],
+          ]}
+          onSelect={(autoplayNext) => updatePreferences({ autoplayNext })}
+        />
+      </View>
+
+      <View style={styles.section}>
         <SectionTitle title={strings.settingsAbout} />
         <View style={styles.row}>
           <Text style={styles.label}>{strings.settingsAppVersion}</Text>
@@ -106,6 +144,32 @@ export function SettingsScreen() {
   );
 }
 
+interface ChoiceProps<T extends Preferences[keyof Preferences]> {
+  label: string;
+  value: T;
+  options: Array<[T, string]>;
+  onSelect: (value: T) => void;
+}
+
+function Choice<T extends Preferences[keyof Preferences]>({ label, value, options, onSelect }: ChoiceProps<T>) {
+  return (
+    <View style={styles.choice}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.choices}>
+        {options.map(([option, name]) => (
+          <Focusable
+            key={String(option)}
+            onPress={() => onSelect(option)}
+            style={(focused) => [styles.viewer, option === value && styles.viewerActive, focused && styles.viewerFocused]}
+          >
+            <Text style={styles.viewerName}>{name}</Text>
+          </Focusable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, paddingTop: spacing.safeVertical, paddingBottom: s(80) },
   heading: { color: colors.text, fontSize: fontSize.xxl, fontWeight: '800', marginBottom: spacing.lg },
@@ -121,6 +185,8 @@ const styles = StyleSheet.create({
   value: { color: colors.text, fontSize: fontSize.sm, flex: 1 },
   buttons: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md },
   message: { color: colors.textSecondary, fontSize: fontSize.sm },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, flex: 1 },
   viewers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   viewer: {
     paddingHorizontal: s(28),

@@ -8,9 +8,9 @@ import { strings } from '../i18n/strings';
 import { useRouter } from '../navigation/Router';
 import { useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
+import { channelLabel, isSearchable, nameMatches, searchChannels, searchedChannelNumber } from '../utils/search';
 import { yearOf } from '../utils/text';
 
-const MIN_QUERY = 2;
 const MAX_RESULTS = 40;
 const DEBOUNCE_MS = 400;
 
@@ -18,10 +18,6 @@ interface Results {
   live: LiveStream[];
   movies: VodStream[];
   series: Series[];
-}
-
-function matches(name: string | undefined, needle: string): boolean {
-  return !!name && name.toLowerCase().includes(needle);
 }
 
 export function SearchScreen() {
@@ -32,8 +28,7 @@ export function SearchScreen() {
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle.length < MIN_QUERY) {
+    if (!isSearchable(query)) {
       setResults(null);
       setSearching(false);
       return undefined;
@@ -50,9 +45,9 @@ export function SearchScreen() {
       ]);
       if (cancelled) return;
       setResults({
-        live: live.filter((c) => matches(c.name, needle)).slice(0, MAX_RESULTS),
-        movies: movies.filter((m) => matches(m.name, needle)).slice(0, MAX_RESULTS),
-        series: series.filter((x) => matches(x.name, needle)).slice(0, MAX_RESULTS),
+        live: searchChannels(live, query, MAX_RESULTS),
+        movies: movies.filter((m) => nameMatches(m.name, query)).slice(0, MAX_RESULTS),
+        series: series.filter((x) => nameMatches(x.name, query)).slice(0, MAX_RESULTS),
       });
       setSearching(false);
     }, DEBOUNCE_MS);
@@ -91,7 +86,7 @@ export function SearchScreen() {
             keyOf={(c) => String(c.stream_id)}
             renderItem={(c) => (
               <PosterCard
-                title={c.name}
+                title={channelLabel(c, searchedChannelNumber(query) !== undefined)}
                 image={c.stream_icon}
                 aspect="logo"
                 width={s(240)}

@@ -3,6 +3,11 @@ import { LiveStream, Series, SeriesInfo, VodInfo, VodStream } from '../api/types
 
 const TTL_MS = 30 * 60 * 1000;
 
+// Category previews download the whole category to keep its first titles, the
+// server having no way to ask for fewer. A few at a time keeps a Fire TV Stick
+// from parsing many large lists at once.
+const PREVIEW_LOADS = 2;
+
 interface Entry<T> {
   at: number;
   promise: Promise<T>;
@@ -14,6 +19,8 @@ interface Entry<T> {
 export class CatalogCache {
   private entries = new Map<string, Entry<unknown>>();
   private liveById = new Map<number, LiveStream>();
+  private previewsRunning = 0;
+  private previewQueue: Array<() => void> = [];
 
   constructor(private readonly client: XtreamClient) {}
 
@@ -51,6 +58,37 @@ export class CatalogCache {
 
   series(categoryId?: string, force = false): Promise<Series[]> {
     return this.memo(`series:${categoryId ?? '*'}`, () => this.client.getSeries(categoryId), force);
+  }
+
+  // The first titles of a category. Only those are kept in memory; the full
+  // list is loaded (and kept) once the category itself is opened.
+  vodPreview(categoryId: string, limit: number): Promise<VodStream[]> {
+    return this.preview(`vod:${categoryId}`, limit, () => this.client.getVodStreams(categoryId));
+  }
+
+  seriesPreview(categoryId: string, limit: number): Promise<Series[]> {
+    return this.preview(`series:${categoryId}`, limit, () => this.client.getSeries(categoryId));
+  }
+
+  private preview<T>(listKey: string, limit: number, load: () => Promise<T[]>): Promise<T[]> {
+    return this.memo(`preview:${listKey}:${limit}`, async () => {
+      const loaded = this.entries.get(listKey) as Entry<T[]> | undefined;
+      if (loaded && Date.now() - loaded.at < TTL_MS) return (await loaded.promise).slice(0, limit);
+      await this.previewSlot();
+      try {
+        return (await load()).slice(0, limit);
+      } finally {
+        this.previewsRunning -= 1;
+        this.previewQueue.shift()?.();
+      }
+    });
+  }
+
+  private async previewSlot(): Promise<void> {
+    while (this.previewsRunning >= PREVIEW_LOADS) {
+      await new Promise<void>((resolve) => this.previewQueue.push(resolve));
+    }
+    this.previewsRunning += 1;
   }
 
   vodInfo(vodId: number): Promise<VodInfo> {

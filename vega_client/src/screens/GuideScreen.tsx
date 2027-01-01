@@ -48,16 +48,20 @@ export function GuideScreen() {
     [liveCategories],
   );
 
+  const loadId = useRef(0);
   const load = useCallback(async () => {
     if (!categoryId) return;
+    const id = ++loadId.current;
     setLoading(true);
     setError(null);
     try {
-      setChannels(await catalog.liveStreams(categoryId));
+      const list = await catalog.liveStreams(categoryId);
+      // A category switched to since has its own load.
+      if (id === loadId.current) setChannels(list);
     } catch (e) {
-      setError(e instanceof Error ? e.message : strings.errorGeneric);
+      if (id === loadId.current) setError(e instanceof Error ? e.message : strings.errorGeneric);
     } finally {
-      setLoading(false);
+      if (id === loadId.current) setLoading(false);
     }
   }, [catalog, categoryId]);
 

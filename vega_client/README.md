@@ -7,14 +7,16 @@ A Fire TV client for [M3U Editor](https://github.com/m3ue/m3u-editor), built for
 - Sign in by pairing with a code (approve it from your phone) or with username and password
 - Live TV by category, with now/next guide info on every row
 - A 3-hour guide grid you can page through
-- Movies and series grids by category, detail pages, and a season and episode picker
+- Movies and series grids by category, or a row per category with its first titles (Settings → Appearance), in three poster sizes
+- Detail pages, and a season and episode picker
 - Continue Watching, synced through your M3U Editor viewer
 - Favorites for channels, movies and series, synced to the server (hold Select or press Menu to toggle)
-- Search across channels, movies and series
+- Search across channels, movies and series, and channels by number
 - Viewer switching in Settings
 - Player:
   - Streams are requested through M3U Editor's In-App Player profile, and the app follows the editor's redirect to see what comes back
   - HLS plays through Shaka Player; MPEG-TS feeds, movies and episodes play through the platform's native URL mode
+  - The next episode starts on its own when one ends (can be turned off)
   - Resume, ±10 s seek, and ±30 s skip with the remote's skip keys
   - Up/Down or Channel keys change channel during live playback
 
@@ -168,6 +170,8 @@ npm run typecheck
 npm test
 ```
 
+`test/*.test.ts` covers the logic. `test/screens.test.tsx` renders the real app against a fake server, with Vega's native modules mocked in `test/vegaMocks.tsx`. Both run in CI. Neither replaces a run on a Fire TV: focus movement, playback and performance are the platform's.
+
 ## Layout
 
 | Path | What it holds |
@@ -188,4 +192,6 @@ npm test
 - Credentials are stored in AsyncStorage (the app's private storage, not encrypted).
 - Keep the `@amazon-devices/*` version ranges in `package.json` as Amazon documents them (`~2.1.0` for AsyncStorage, for example). The SDK matches the written range against its own compatibility table and skips linking a library's native half when the range names a patch it doesn't know. The symptom is `NativeModule: AsyncStorage is null`; the build log shows `Skipping module lineage` and a `needs:` list without the library.
 - The Virtual Device decodes fewer formats than Fire TV hardware. Channels with Dolby AC-3 audio don't start there but play on a stick.
+- `overrides` in `package.json` replaces vulnerable packages that Amazon's build tools pin. After changing them, run `npx react-native bundle-vega --build-type Release` and check that it completes.
+- The server has no paging for movies or series, so a category row downloads its whole category and keeps the first 12 titles. `CatalogCache` loads two categories at a time.
 - The package id matches the Android app (`dev.sparkison.tv`), so the Vega build can ship as a separate release track on the existing Appstore listing.

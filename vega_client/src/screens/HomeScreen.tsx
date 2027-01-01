@@ -5,7 +5,7 @@ import { Loading } from '../components/common';
 import { HorizontalRow } from '../components/HorizontalRow';
 import { PosterCard } from '../components/PosterCard';
 import { strings } from '../i18n/strings';
-import { useRouter } from '../navigation/Router';
+import { useRouter, useScreenActive } from '../navigation/Router';
 import { resolveFavoriteChannels } from '../services/favoriteChannels';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
@@ -15,18 +15,19 @@ const CHANNEL_WIDTH = s(240);
 
 export function HomeScreen() {
   const { client, catalog } = useSession();
-  const { activeViewer, favorites, liveCategories } = useApp();
+  const { activeViewer, favorites, liveCategories, progressSaved } = useApp();
   const { push } = useRouter();
+  const active = useScreenActive();
   const [recent, setRecent] = useState<Progress[]>([]);
   const [channels, setChannels] = useState<LiveStream[]>([]);
   const [firstCategory, setFirstCategory] = useState<LiveStream[]>([]);
   const [settled, setSettled] = useState(false);
 
   useEffect(() => {
-    if (!activeViewer) return;
+    if (!activeViewer || !active) return;
     let cancelled = false;
-    client
-      .getRecentlyWatched(activeViewer.ulid, 20)
+    progressSaved()
+      .then(() => client.getRecentlyWatched(activeViewer.ulid, 20))
       .then((list) => {
         if (!cancelled) setRecent(list.filter((p) => p.content_type === 'vod' || p.content_type === 'episode'));
       })
@@ -34,7 +35,7 @@ export function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [client, activeViewer]);
+  }, [client, activeViewer, active, progressSaved]);
 
   useEffect(() => {
     let cancelled = false;

@@ -4,7 +4,8 @@ import { Episode, Progress, Series, SeriesInfo } from '../api/types';
 import { AppButton, EmptyState, Loading, ProgressBar } from '../components/common';
 import { Focusable } from '../components/Focusable';
 import { strings } from '../i18n/strings';
-import { useRouter } from '../navigation/Router';
+import { useRouter, useScreenActive } from '../navigation/Router';
+import { episodeRequest, episodesOf, seasonNumbersOf } from '../player/episodes';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { firstImage, toNumber, yearOf } from '../utils/text';
@@ -13,8 +14,9 @@ const RESUME_MIN_SECONDS = 30;
 
 export function SeriesDetailsScreen({ series }: { series: Series }) {
   const { client, catalog } = useSession();
-  const { activeViewer, favorites, toggleFavorite } = useApp();
+  const { activeViewer, favorites, toggleFavorite, progressSaved } = useApp();
   const { push } = useRouter();
+  const active = useScreenActive();
   const [info, setInfo] = useState<SeriesInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<Map<number, Progress>>(new Map());
@@ -40,10 +42,10 @@ export function SeriesDetailsScreen({ series }: { series: Series }) {
   }, [catalog, series.series_id]);
 
   useEffect(() => {
-    if (!activeViewer) return;
+    if (!activeViewer || !active) return;
     let cancelled = false;
-    client
-      .getSeriesProgress(activeViewer.ulid, series.series_id)
+    progressSaved()
+      .then(() => client.getSeriesProgress(activeViewer.ulid, series.series_id))
       .then((list) => {
         if (!cancelled) setProgress(new Map(list.map((p) => [Number(p.stream_id), p])));
       })
@@ -51,16 +53,9 @@ export function SeriesDetailsScreen({ series }: { series: Series }) {
     return () => {
       cancelled = true;
     };
-  }, [client, activeViewer, series.series_id]);
+  }, [client, activeViewer, active, progressSaved, series.series_id]);
 
-  // Seasons come from the episodes map; the `seasons` array is often missing
-  // or lists seasons with no episodes.
-  const seasonNumbers = useMemo(() => {
-    const keys = Object.keys(info?.episodes ?? {})
-      .map(Number)
-      .filter((n) => Number.isFinite(n) && (info?.episodes?.[String(n)]?.length ?? 0) > 0);
-    return keys.sort((a, b) => a - b);
-  }, [info]);
+  const seasonNumbers = useMemo(() => seasonNumbersOf(info), [info]);
 
   useEffect(() => {
     if (season === null && seasonNumbers.length > 0) {
@@ -71,11 +66,7 @@ export function SeriesDetailsScreen({ series }: { series: Series }) {
     }
   }, [season, seasonNumbers, progress]);
 
-  const episodes = useMemo<Episode[]>(() => {
-    if (season === null) return [];
-    const list = info?.episodes?.[String(season)] ?? [];
-    return [...list].sort((a, b) => (toNumber(a.episode_num) ?? 0) - (toNumber(b.episode_num) ?? 0));
-  }, [info, season]);
+  const episodes = useMemo<Episode[]>(() => (season === null ? [] : episodesOf(info, season)), [info, season]);
 
   const details = info?.info ?? series;
   const title = details.name || series.name;
@@ -91,26 +82,13 @@ export function SeriesDetailsScreen({ series }: { series: Series }) {
         !fromStart && saved && !saved.completed && saved.position_seconds > RESUME_MIN_SECONDS
           ? saved.position_seconds
           : 0;
-      const seasonNumber = toNumber(episode.season) ?? season ?? undefined;
-      const episodeNumber = toNumber(episode.episode_num);
       push({
         name: 'player',
-        request: {
-          type: 'episode',
-          streamId: id,
-          extension: episode.container_extension,
-          title: episode.title || strings.detailsEpisode(episodeNumber ?? 0),
-          subtitle:
-            seasonNumber && episodeNumber
-              ? `${title} · ${strings.detailsEpisodeShort(seasonNumber, episodeNumber)}`
-              : title,
-          seriesId: series.series_id,
-          seriesName: title,
-          seasonNumber,
-          episodeNumber,
-          thumbnail: episode.info?.movie_image || cover,
-          startPosition: resume,
-        },
+        request: episodeRequest(
+          { season: season ?? 1, episode },
+          { id: series.series_id, name: title, cover },
+          resume,
+        ),
       });
     },
     [push, progress, season, series.series_id, title, cover],
