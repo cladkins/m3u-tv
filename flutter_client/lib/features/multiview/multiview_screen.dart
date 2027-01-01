@@ -210,17 +210,17 @@ class _MultiviewScreenState extends ConsumerState<MultiviewScreen> {
     _LayoutMode.pip => false,
   };
 
+  Future<void> _closeForLink() async {
+    if (_tileMenuOpen) Navigator.of(context, rootNavigator: true).pop();
+    await _handleClose();
+  }
+
   // Same rationale as app_shell.dart's _closePlayer: a platform-view-backed
   // core can hold an unretained pointer into its own native view's layer,
   // so every tile's native teardown must finish before this route's own
   // pop unmounts those views, not after. Routed through PopScope (below)
   // rather than State.dispose(), which the framework calls synchronously
   // as the route is already being removed -- too late to delay anything.
-  Future<void> _closeForLink() async {
-    if (_tileMenuOpen) Navigator.of(context, rootNavigator: true).pop();
-    await _handleClose();
-  }
-
   Future<void> _handleClose() => _closing ??= _close();
 
   Future<void> _close() async {

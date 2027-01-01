@@ -32,8 +32,9 @@ mixin MediaRowsLayout<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   /// screen puts it on the top bar only because no title has loaded yet.
   bool _openingFocusPending = true;
 
-  /// The View all card a category was opened from, for Back to return to.
-  FocusNode? _openedFrom;
+  /// The category opened from a View all card and that card, for Back to
+  /// return to.
+  ({String category, FocusNode? card})? _openedFrom;
 
   /// Whether the screen shows the rows layout now. Never on touch layouts.
   bool get usesRowsLayout => _usesRowsLayout;
@@ -97,7 +98,7 @@ mixin MediaRowsLayout<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   /// Opens a category from its row's View all card.
   void openCategoryFromRow(String id) {
-    _openedFrom = FocusManager.instance.primaryFocus;
+    _openedFrom = (category: id, card: FocusManager.instance.primaryFocus);
     selectCategory(id);
   }
 
@@ -110,13 +111,20 @@ mixin MediaRowsLayout<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   /// Back from a category goes to the rows, onto the card that opened it.
   bool _handleBack() {
     if (!_usesRowsLayout || selectedCategoryId == null) return false;
+    // The sidebar has the focus: Back there is AppShell's.
+    if (!_screenFocusNode.hasFocus) return false;
     final openedFrom = _openedFrom;
+    // Home can open another category over the one a card here opened.
+    final card = openedFrom?.category == selectedCategoryId
+        ? openedFrom?.card
+        : null;
     _openedFrom = null;
     selectCategory(null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (openedFrom != null && openedFrom.context != null) {
-        openedFrom.requestFocus();
+      // A search still shows its results in place of the rows.
+      if (card != null && card.context != null && card.canRequestFocus) {
+        card.requestFocus();
       } else {
         focusTopNav();
       }
@@ -467,9 +475,14 @@ class _MediaCategoryRowsState<T> extends State<MediaCategoryRows<T>> {
   void didUpdateWidget(MediaCategoryRows<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.categories, widget.categories)) {
+      // The old rows stay up until they are read again, or a refresh would
+      // take the focused card away. Only of the same categories: an id can be
+      // another one in another playlist.
       _generation++;
-      // The same id can be another category in another playlist.
-      _rows.clear();
+      final kept = widget.categories.toSet();
+      for (final category in oldWidget.categories) {
+        if (!kept.contains(category)) _rows.remove(category.id);
+      }
     } else if (oldWidget.orderKey != widget.orderKey) {
       // The old rows stay up until the reordered ones are read.
       _generation++;
@@ -532,7 +545,6 @@ class _MediaCategoryRowsState<T> extends State<MediaCategoryRows<T>> {
               titleIcon: widget.titleIcon,
               emptyLabel: widget.emptyLabel,
               posterStyle: true,
-              compactPosters: true,
               isLoading: items == null,
               autofocusFirst: widget.autofocus && index == 0,
               items: [
