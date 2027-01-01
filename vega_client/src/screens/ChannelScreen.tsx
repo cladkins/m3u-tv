@@ -5,20 +5,34 @@ import { AppButton, EmptyState, Loading } from '../components/common';
 import { Focusable } from '../components/Focusable';
 import { strings } from '../i18n/strings';
 import { useRouter } from '../navigation/Router';
-import { catchupRequest, loadCatchup } from '../services/catchup';
+import { catchupDays, catchupRequest, loadCatchup } from '../services/catchup';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { formatClock, formatDay } from '../utils/text';
 
 // One channel: watch it, favorite it, or replay what it showed.
 export function ChannelScreen({ channel, channels }: { channel: LiveStream; channels: LiveStream[] }) {
-  const { client } = useSession();
+  const { client, epg, dvr } = useSession();
   const { favorites, toggleFavorite } = useApp();
   const { push } = useRouter();
   const [programmes, setProgrammes] = useState<Programme[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [now, setNow] = useState<Programme | null>(null);
+  const hasCatchup = catchupDays(channel) > 0;
 
   useEffect(() => {
+    if (!dvr) return undefined;
+    let cancelled = false;
+    epg.refreshOne(channel.stream_id).then((value) => {
+      if (!cancelled) setNow(value?.current ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dvr, epg, channel]);
+
+  useEffect(() => {
+    if (!hasCatchup) return undefined;
     let cancelled = false;
     loadCatchup(client, channel)
       .then((list) => {
@@ -30,7 +44,7 @@ export function ChannelScreen({ channel, channels }: { channel: LiveStream; chan
     return () => {
       cancelled = true;
     };
-  }, [client, channel]);
+  }, [client, channel, hasCatchup]);
 
   const renderItem = useCallback(
     ({ item, index }: { item: Programme; index: number }) => {
@@ -88,9 +102,15 @@ export function ChannelScreen({ channel, channels }: { channel: LiveStream; chan
           label={favorites.live.has(channel.stream_id) ? strings.unfavorite : strings.favorite}
           onPress={() => toggleFavorite('live', channel.stream_id)}
         />
+        {now ? (
+          <AppButton
+            label={strings.channelRecordNow}
+            onPress={() => push({ name: 'programme', channel, programme: now, channels })}
+          />
+        ) : null}
       </View>
-      <Text style={styles.heading}>{strings.channelEarlier}</Text>
-      {failed || programmes?.length === 0 ? (
+      {hasCatchup ? <Text style={styles.heading}>{strings.channelEarlier}</Text> : null}
+      {!hasCatchup ? null : failed || programmes?.length === 0 ? (
         <EmptyState message={failed ? strings.errorGeneric : strings.channelNoEarlier} />
       ) : !programmes ? (
         <Loading />

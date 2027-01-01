@@ -5,9 +5,12 @@ const COMPLETED_RATIO = 0.9;
 export function buildProgress(request: PlayRequest, position: number, duration: number): ProgressUpdate | null {
   const pos = Math.floor(position);
   if (request.type === 'live' || request.type === 'catchup' || pos <= 0) return null;
-  const dur = Math.floor(duration);
+  // Without an id there is nothing to file it under.
+  if (request.type === 'recording' && !request.streamId) return null;
+  // Near the end of a recording still being made isn't near its end.
+  const dur = request.growing ? 0 : Math.floor(duration);
   return {
-    content_type: request.type,
+    content_type: request.type === 'recording' ? 'dvr_recording' : request.type,
     stream_id: request.streamId,
     position_seconds: pos,
     duration_seconds: dur > 0 ? dur : undefined,

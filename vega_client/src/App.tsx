@@ -5,6 +5,9 @@ import { Loading } from './components/common';
 import { Sidebar } from './components/Sidebar';
 import { handleRemoteEvent } from './navigation/longPress';
 import { ChannelScreen } from './screens/ChannelScreen';
+import { ProgrammeScreen } from './screens/ProgrammeScreen';
+import { RecordingScreen, RecordingsScreen, RuleScreen } from './screens/RecordingsScreen';
+import { GameScreen, LeaguesScreen, SportsScreen } from './screens/SportsScreen';
 import { ParentalScreen, UnlockScreen } from './screens/ParentalScreen';
 import { parentalControls } from './services/parentalControls';
 import { RouterProvider, ScreenKeyProvider, StackRoute, TabName, useRouter } from './navigation/Router';
@@ -33,6 +36,10 @@ function TabScreen({ tab }: { tab: TabName }) {
       return <MoviesScreen />;
     case 'series':
       return <SeriesScreen />;
+    case 'sports':
+      return <SportsScreen />;
+    case 'recordings':
+      return <RecordingsScreen />;
     case 'search':
       return <SearchScreen />;
     case 'settings':
@@ -50,6 +57,16 @@ function StackScreen({ route }: { route: StackRoute }) {
       return <PlayerScreen request={route.request} />;
     case 'channel':
       return <ChannelScreen channel={route.channel} channels={route.channels} />;
+    case 'programme':
+      return <ProgrammeScreen channel={route.channel} programme={route.programme} channels={route.channels} />;
+    case 'recording':
+      return <RecordingScreen recording={route.recording} />;
+    case 'rule':
+      return <RuleScreen rule={route.rule} />;
+    case 'game':
+      return <GameScreen game={route.game} channels={route.channels} />;
+    case 'leagues':
+      return <LeaguesScreen />;
     case 'addPlaylist':
       return <LoginScreen adding />;
     case 'parental':

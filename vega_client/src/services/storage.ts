@@ -8,6 +8,7 @@ export const StorageKeys = {
   preferences: 'm3ue_preferences',
   playlists: 'm3ue_playlists',
   parentalControls: 'm3ue_parental_controls',
+  sports: 'm3ue_sports',
 } as const;
 
 type Store = Pick<typeof AsyncStorageStatic, 'getItem' | 'setItem' | 'removeItem'>;

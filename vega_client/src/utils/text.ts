@@ -104,6 +104,20 @@ export function randomHex(length: number): string {
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+// "Today" and its neighbours, else the weekday and date.
+export function dayName(
+  day: Date,
+  names: { today: string; tomorrow: string; yesterday: string },
+  now = new Date(),
+): string {
+  const at = (offset: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).toDateString();
+  const wanted = day.toDateString();
+  if (wanted === at(0)) return names.today;
+  if (wanted === at(1)) return names.tomorrow;
+  if (wanted === at(-1)) return names.yesterday;
+  return formatDay(day.getTime() / 1000);
+}
+
 export function formatDay(epochSeconds: number): string {
   const d = new Date(epochSeconds * 1000);
   return `${DAYS[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}`;

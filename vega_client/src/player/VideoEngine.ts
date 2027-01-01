@@ -108,7 +108,9 @@ export class VideoEngine {
       // Like Amazon's samples, the surface is attached and play() called while
       // Shaka is still loading: on Vega the pipeline needs the surface before
       // the first segments decode, so waiting on load() first can stall.
-      const loading = this.shakaPlayer.load(url, startPosition && startPosition > 0 ? startPosition : undefined);
+      // A recording still being made looks live, and only starts at its
+      // beginning when told to.
+      const loading = this.shakaPlayer.load(url, startPosition);
       this.loaded = true;
       this.startIfReady();
       try {
@@ -351,7 +353,7 @@ export class VideoEngine {
 
 function redact(url: string): string {
   return url
-    .replace(/\/(live|movie|series|timeshift)\/[^/]+\/[^/]+\//, '/$1/<user>/<pass>/')
+    .replace(/\/(live|movie|series|timeshift|dvr)\/[^/]+\/[^/]+\//, '/$1/<user>/<pass>/')
     .replace(/([?&](?:username|password|token)=)[^&]*/gi, '$1<redacted>');
 }
 

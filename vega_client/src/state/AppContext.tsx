@@ -13,6 +13,7 @@ import { AppState } from 'react-native';
 import { XtreamClient } from '../api/xtream';
 import { AuthResponse, Category, Credentials, FavoriteContentType, ProgressUpdate, Viewer } from '../api/types';
 import { CatalogCache, HiddenCategories, NOTHING_HIDDEN } from '../services/catalog';
+import { DvrStore } from '../services/dvr';
 import { EpgStore } from '../services/epg';
 import { CatalogKind, parentalControls } from '../services/parentalControls';
 import {
@@ -24,6 +25,8 @@ import {
   savePlaylists,
 } from '../services/playlists';
 import { loadPreferences } from '../services/preferences';
+import { SportsStore } from '../services/sports';
+import { toSportsOffer } from '../api/sports';
 import { readJson, remove, StorageKeys, writeJson } from '../services/storage';
 
 type Status = 'booting' | 'signedOut' | 'ready';
@@ -35,6 +38,9 @@ interface Session {
   catalog: CatalogCache;
   epg: EpgStore;
   auth: AuthResponse;
+  // Null when the editor doesn't offer them to this login.
+  dvr: DvrStore | null;
+  sports: SportsStore | null;
   playlistId: string;
   // What parental controls hide right now. `catalog` already leaves it out.
   hidden: HiddenCategories;
@@ -170,6 +176,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       const lists = await loadCategories(client);
       if (id !== connectId.current) return;
+      const features = auth.m3u_editor?.features ?? [];
+      const offer = features.includes('sports') ? toSportsOffer(auth.m3u_editor?.sports) : null;
+      const dvr = features.includes('dvr') ? new DvrStore(client) : null;
+      dvr?.refresh();
       showCategories(lists);
       setViewers([]);
       setActiveViewer(null);
@@ -179,6 +189,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         catalog: new CatalogCache(client),
         epg: new EpgStore(client),
         auth,
+        dvr,
+        sports: offer && new SportsStore(client, offer, playlistKey(StorageKeys.sports, playlistId)),
         playlistId,
         hidden: NOTHING_HIDDEN,
       });
@@ -226,6 +238,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await keepSaved(next);
       await remove(playlistKey(StorageKeys.activeViewer, id));
       await remove(playlistKey(StorageKeys.lastLiveCategory, id));
+      await remove(playlistKey(StorageKeys.sports, id));
       parentalControls.forgetPlaylist(id);
       if (!wasActive) return;
       const other = next.playlists.find((p) => p.id === next.activeId);
@@ -337,6 +350,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     session.catalog.clear();
     showCategories(await loadCategories(session.client));
   }, [session, loadCategories, showCategories]);
+
+  const sportsStore = session?.sports;
+  const viewerUlid = activeViewer?.ulid ?? null;
+  useEffect(() => {
+    // Without its follows, Sports still lists the games.
+    sportsStore?.open(viewerUlid).catch(() => undefined);
+  }, [sportsStore, viewerUlid]);
 
   const playlistId = session?.playlistId ?? null;
   const hidden = useMemo<HiddenCategories>(() => {

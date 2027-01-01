@@ -138,17 +138,31 @@ export class CatalogCache {
   // The ids in the given categories, without keeping their lists: what Continue
   // watching has to leave out, as its entries don't say which category they
   // are in.
-  async idsIn(kind: 'vod' | 'series', categoryIds: Set<string>): Promise<Set<number>> {
+  async idsIn(kind: CatalogKind, categoryIds: Set<string>): Promise<Set<number>> {
     const ids = new Set<number>();
     for (const categoryId of categoryIds) {
       const found = await this.memo(`ids:${kind}:${categoryId}`, async () =>
         kind === 'vod'
           ? (await this.client.getVodStreams(categoryId)).map((m) => Number(m.stream_id))
-          : (await this.client.getSeries(categoryId)).map((x) => Number(x.series_id)),
+          : kind === 'series'
+            ? (await this.client.getSeries(categoryId)).map((x) => Number(x.series_id))
+            : (await this.client.getLiveStreams(categoryId)).map((c) => Number(c.stream_id)),
       );
       for (const id of found) ids.add(id);
     }
     return ids;
+  }
+
+  // What the live categories hidden right now hold.
+  hiddenChannelIds(): Promise<Set<number>> {
+    return this.idsIn('live', this.hidden.live);
+  }
+
+  // The channels with these ids, in order. The full list is only downloaded
+  // when one of them hasn't been seen this session.
+  async channelsById(ids: number[]): Promise<LiveStream[]> {
+    if (ids.some((id) => !this.liveById.has(id))) await this.liveStreams();
+    return ids.flatMap((id) => this.knownLive(id) ?? []);
   }
 
   vodInfo(vodId: number): Promise<VodInfo> {

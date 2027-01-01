@@ -47,7 +47,7 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [position, setPosition] = useState(request.startPosition ?? 0);
-  const [duration, setDuration] = useState(catchupLength);
+  const [duration, setDuration] = useState(catchupLength || (request.length ?? 0));
   const [overlay, setOverlay] = useState(true);
   const [nowNext, setNowNext] = useState<NowNext | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -66,7 +66,7 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
   // The stop sent for this player's last stream. A retry or a catch-up seek
   // asks for the same one again, which a late stop would end.
   const stopping = useRef<Promise<void>>(Promise.resolve());
-  const durationRef = useRef(catchupLength);
+  const durationRef = useRef(catchupLength || (request.length ?? 0));
 
   const clearHideTimer = useCallback(() => {
     if (hideTimer.current !== null) clearTimeout(hideTimer.current);
@@ -150,7 +150,7 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
     engine.on('waiting', () => setLoading(true));
     engine.on('loadedmetadata', () => {
       // A catch-up stream only knows its own length, not the programme's.
-      if (catchup) return;
+      if (catchup || engine.duration <= 0) return;
       durationRef.current = engine.duration;
       setDuration(engine.duration);
     });
@@ -158,9 +158,12 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
       // A seek is waiting; the old position would undo it on screen.
       if (catchupTimer.current !== null) return;
       positionRef.current = catchupOffset + engine.currentTime;
-      if (!catchup && engine.duration !== durationRef.current) {
-        durationRef.current = engine.duration;
-        setDuration(engine.duration);
+      // A recording still being made has no length of its own, so the one it
+      // was opened with stays until playback passes it.
+      const length = engine.duration || Math.max(durationRef.current, engine.currentTime);
+      if (!catchup && length !== durationRef.current) {
+        durationRef.current = length;
+        setDuration(length);
       }
       if (overlayRef.current) setPosition(positionRef.current);
     });
@@ -180,7 +183,9 @@ export function PlayerScreen({ request }: { request: PlayRequest }) {
     });
 
     const url =
-      request.type === 'catchup'
+      request.type === 'recording'
+        ? (request.url as string)
+        : request.type === 'catchup'
         ? client.catchupUrl(request.streamId, catchup!.start + catchupOffset, catchup!.end)
         : client.urlFor(request.type, request.streamId, request.extension);
     const opening = stopping.current.then(() =>

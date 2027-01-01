@@ -10,7 +10,9 @@ import React, {
 } from 'react';
 import { findNodeHandle, View } from 'react-native';
 import { BackHandler, FocusManager } from '@amazon-devices/react-native-kepler';
-import { LiveStream, PlayRequest, Series, VodStream } from '../api/types';
+import { DvrRecording, SeriesRule } from '../api/dvr';
+import { Game, GameChannel } from '../api/sports';
+import { LiveStream, PlayRequest, Programme, Series, VodStream } from '../api/types';
 
 export function focusView(view: View | null | undefined): boolean {
   if (!view) return false;
@@ -25,13 +27,27 @@ export function focusView(view: View | null | undefined): boolean {
   }
 }
 
-export type TabName = 'home' | 'live' | 'guide' | 'movies' | 'series' | 'search' | 'settings';
+export type TabName = 
+  | 'home'
+  | 'live'
+  | 'guide'
+  | 'movies'
+  | 'series'
+  | 'sports'
+  | 'recordings'
+  | 'search'
+  | 'settings';
 
 export type StackRoute =
   | { name: 'movie'; movie: VodStream }
   | { name: 'series'; series: Series }
   | { name: 'player'; request: PlayRequest }
   | { name: 'channel'; channel: LiveStream; channels: LiveStream[] }
+  | { name: 'programme'; channel: LiveStream; programme: Programme; channels: LiveStream[] }
+  | { name: 'recording'; recording: DvrRecording }
+  | { name: 'rule'; rule: SeriesRule }
+  | { name: 'game'; game: Game; channels: GameChannel[] }
+  | { name: 'leagues' }
   | { name: 'addPlaylist' }
   | { name: 'parental' }
   | { name: 'unlock' };

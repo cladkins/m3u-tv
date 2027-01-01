@@ -106,7 +106,7 @@ export function visibleText(tree: ReactTestRenderer): string[] {
 }
 
 // The visible focusable whose text contains `label`.
-export function focusable(tree: ReactTestRenderer, label: string): ReactTestInstance {
+export function focusable(tree: ReactTestRenderer, label: string, position = 0): ReactTestInstance {
   const found = tree.root.findAll(
     (n) =>
       typeof n.props.onFocus === 'function' &&
@@ -115,12 +115,12 @@ export function focusable(tree: ReactTestRenderer, label: string): ReactTestInst
       !isHidden(n) &&
       textOf(n).includes(label),
   );
-  if (found.length === 0) throw new Error(`Nothing to focus with "${label}" in: ${visibleText(tree).join(' | ')}`);
-  return found[0];
+  if (!found[position]) throw new Error(`Nothing to focus with "${label}" in: ${visibleText(tree).join(' | ')}`);
+  return found[position];
 }
 
-export async function select(tree: ReactTestRenderer, label: string): Promise<void> {
-  const node = focusable(tree, label);
+export async function select(tree: ReactTestRenderer, label: string, position = 0): Promise<void> {
+  const node = focusable(tree, label, position);
   await focus(node);
   await act(async () => {
     node.props.onClick({ nativeEvent: {}, preventDefault() {}, stopPropagation() {} });

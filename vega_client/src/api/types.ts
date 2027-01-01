@@ -19,6 +19,7 @@ export interface AuthResponse {
   m3u_editor?: {
     version?: string;
     features?: string[];
+    sports?: unknown;
     proxy?: {
       forced?: boolean;
       profiles?: Array<{ id: number; name?: string; format?: string | null }>;
@@ -136,7 +137,7 @@ export interface Viewer {
   is_admin: boolean;
 }
 
-export type ProgressContentType = 'live' | 'vod' | 'episode';
+export type ProgressContentType = 'live' | 'vod' | 'episode' | 'dvr_recording';
 
 export interface Progress {
   content_type: ProgressContentType | string;
@@ -184,7 +185,7 @@ export interface Programme {
   end: number;
 }
 
-export type PlayableType = 'live' | 'vod' | 'episode' | 'catchup';
+export type PlayableType = 'live' | 'vod' | 'episode' | 'catchup' | 'recording';
 
 export interface PlayRequest {
   type: PlayableType;
@@ -201,4 +202,9 @@ export interface PlayRequest {
   channels?: LiveStream[];
   // The programme a catch-up request replays, in epoch seconds.
   catchup?: { start: number; end: number };
+  // A recording: where it is, its length in seconds, and whether it is still
+  // being made.
+  url?: string;
+  length?: number;
+  growing?: boolean;
 }

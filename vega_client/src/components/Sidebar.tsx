@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Focusable } from './Focusable';
 import { TabName, useRouter } from '../navigation/Router';
+import { useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { strings } from '../i18n/strings';
 
@@ -11,6 +12,8 @@ const ITEMS: Array<{ tab: TabName; label: string }> = [
   { tab: 'guide', label: strings.navGuide },
   { tab: 'movies', label: strings.navMovies },
   { tab: 'series', label: strings.navSeries },
+  { tab: 'sports', label: strings.navSports },
+  { tab: 'recordings', label: strings.navRecordings },
   { tab: 'search', label: strings.navSearch },
   { tab: 'settings', label: strings.navSettings },
 ];
@@ -19,6 +22,8 @@ export const SIDEBAR_WIDTH = s(260);
 
 export function Sidebar() {
   const { tab, setTab, registerSidebarItem, setSidebarFocused } = useRouter();
+  const { dvr, sports } = useSession();
+  const items = ITEMS.filter((item) => (item.tab !== 'sports' || sports) && (item.tab !== 'recordings' || dvr));
   return (
     <View style={styles.container}>
       <View style={styles.brand}>
@@ -26,7 +31,7 @@ export function Sidebar() {
         <Text style={styles.brandText}>{strings.appName}</Text>
       </View>
       <View style={styles.items}>
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const active = item.tab === tab;
           return (
             <Focusable

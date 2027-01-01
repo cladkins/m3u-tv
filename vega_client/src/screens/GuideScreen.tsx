@@ -9,6 +9,8 @@ import { strings } from '../i18n/strings';
 import { useRouter } from '../navigation/Router';
 import { canReplay, catchupRequest } from '../services/catchup';
 import { EpgStore } from '../services/epg';
+import { DvrStore } from '../services/dvr';
+import { useStore } from '../services/useStore';
 import { useApp, useSession } from '../state/AppContext';
 import { colors, fontSize, s, spacing } from '../theme';
 import { formatClock } from '../utils/text';
@@ -30,7 +32,9 @@ function windowStartFor(date: Date): number {
 }
 
 export function GuideScreen() {
-  const { catalog, epg } = useSession();
+  const { catalog, epg, dvr } = useSession();
+  // Marks what will be recorded.
+  const dvrVersion = useStore(dvr);
   const { liveCategories } = useApp();
   const { push } = useRouter();
   const { width } = useWindowDimensions();
@@ -83,13 +87,24 @@ export function GuideScreen() {
   const windowEnd = windowStart + WINDOW_MINUTES * 60;
 
   const play = useCallback(
-    (channel: LiveStream, programme: Programme | null) =>
+    (channel: LiveStream, programme: Programme | null) => {
+      // A later programme can't be watched yet, but it can be recorded.
+      if (dvr && programme && programme.start > Date.now() / 1000) {
+        push({ name: 'programme', channel, programme, channels });
+        return;
+      }
       push({
         name: 'player',
         request: programme && canReplay(channel, programme)
           ? catchupRequest(channel, programme)
           : { type: 'live', streamId: channel.stream_id, title: channel.name, thumbnail: channel.stream_icon, channels },
-      }),
+      });
+    },
+    [push, channels, dvr],
+  );
+
+  const openProgramme = useCallback(
+    (channel: LiveStream, programme: Programme) => push({ name: 'programme', channel, programme, channels }),
     [push, channels],
   );
 
@@ -102,6 +117,9 @@ export function GuideScreen() {
       <GuideRow
         channel={item}
         epg={epg}
+        dvr={dvr}
+        version={`${epgVersion}:${dvrVersion}`}
+        onLongPress={openProgramme}
         windowStart={windowStart}
         windowEnd={windowEnd}
         pxPerSecond={pxPerSecond}
@@ -109,8 +127,7 @@ export function GuideScreen() {
         onCellFocus={onCellFocus}
       />
     ),
-    // epgVersion re-renders rows when new guide data lands.
-    [epg, windowStart, windowEnd, pxPerSecond, play, onCellFocus, epgVersion],
+    [epg, dvr, dvrVersion, openProgramme, windowStart, windowEnd, pxPerSecond, play, onCellFocus, epgVersion],
   );
 
   const ticks = useMemo(() => {
@@ -190,6 +207,11 @@ export function GuideScreen() {
 interface GuideRowProps {
   channel: LiveStream;
   epg: EpgStore;
+  dvr: DvrStore | null;
+  // Re-renders the row when its programmes load, or a recording is added or
+  // cancelled: it reads both itself, so no other prop changes.
+  version: string;
+  onLongPress: (channel: LiveStream, programme: Programme) => void;
   windowStart: number;
   windowEnd: number;
   pxPerSecond: number;
@@ -200,6 +222,8 @@ interface GuideRowProps {
 const GuideRow = memo(function GuideRow({
   channel,
   epg,
+  dvr,
+  onLongPress,
   windowStart,
   windowEnd,
   pxPerSecond,
@@ -236,6 +260,8 @@ const GuideRow = memo(function GuideRow({
               <GuideCell
                 key={p.start}
                 label={canReplay(channel, p, nowSeconds) ? `↺ ${p.title}` : p.title}
+                recorded={p.end > nowSeconds && !!dvr?.isPlanned(Number(channel.stream_id), p)}
+                onLongPress={() => onLongPress(channel, p)}
                 width={(end - start) * pxPerSecond}
                 left={(start - windowStart) * pxPerSecond}
                 live={p.start <= nowSeconds && p.end > nowSeconds}
@@ -255,19 +281,24 @@ function GuideCell({
   width,
   left,
   live,
+  recorded,
   onPress,
+  onLongPress,
   onFocus,
 }: {
   label: string;
   width: number;
   left: number;
   live: boolean;
+  recorded?: boolean;
+  onLongPress?: () => void;
   onPress: () => void;
   onFocus: () => void;
 }) {
   return (
     <Focusable
       onPress={onPress}
+      onLongPress={onLongPress}
       onFocus={onFocus}
       style={(focused) => [
         styles.cell,
@@ -277,6 +308,7 @@ function GuideCell({
       ]}
     >
       <Text style={styles.cellText} numberOfLines={2}>
+        {recorded ? <Text style={styles.recordMark}>● </Text> : null}
         {label}
       </Text>
     </Focusable>
@@ -326,6 +358,7 @@ const styles = StyleSheet.create({
   },
   cellLive: { backgroundColor: colors.cardElevated },
   cellFocused: { backgroundColor: colors.primary, borderColor: colors.primaryLight },
+  recordMark: { color: colors.error },
   cellText: { color: colors.text, fontSize: fontSize.xs },
   nowLine: { position: 'absolute', top: 0, bottom: 0, width: s(3), backgroundColor: colors.primary },
 });

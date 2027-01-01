@@ -21,7 +21,7 @@ const ROW_HEIGHT = s(112);
 const ROW_GAP = s(10);
 
 export function LiveTVScreen() {
-  const { client, catalog, epg, playlistId } = useSession();
+  const { client, catalog, epg, dvr, playlistId } = useSession();
   const categoryKey = playlistKey(StorageKeys.lastLiveCategory, playlistId);
   const { liveCategories, favorites, toggleFavorite } = useApp();
   const { push } = useRouter();
@@ -115,13 +115,13 @@ export function LiveTVScreen() {
     [push, channels],
   );
 
-  // A channel with catch-up has more to offer than its favorite star.
+  // A channel that can be recorded or has catch-up has more to offer than its favorite star.
   const openMenu = useCallback(
     (channel: LiveStream) => {
-      if (catchupDays(channel) > 0) push({ name: 'channel', channel, channels });
+      if (dvr || catchupDays(channel) > 0) push({ name: 'channel', channel, channels });
       else toggleFavorite('live', channel.stream_id);
     },
-    [push, channels, toggleFavorite],
+    [push, channels, dvr, toggleFavorite],
   );
   const hasCatchup = useMemo(() => channels.some((c) => catchupDays(c) > 0), [channels]);
 
@@ -143,7 +143,9 @@ export function LiveTVScreen() {
   return (
     <View style={styles.root}>
       <CategoryBar options={options} selectedId={categoryId ?? ''} onSelect={selectCategory} />
-      <Text style={styles.hint}>{hasCatchup ? strings.liveMenuHint : strings.favoriteHint}</Text>
+      <Text style={styles.hint}>
+        {dvr ? strings.channelOptionsHint : hasCatchup ? strings.liveMenuHint : strings.favoriteHint}
+      </Text>
       {loading ? (
         <Loading />
       ) : error ? (

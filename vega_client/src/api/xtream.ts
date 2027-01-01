@@ -16,6 +16,20 @@ import {
   VodInfo,
   VodStream,
 } from './types';
+import { DvrRecording, DvrStorage, SeriesRule, toRecording, toSeriesRule } from './dvr';
+import {
+  FollowedTeam,
+  Game,
+  GameChannel,
+  GameDetails,
+  League,
+  SportsOffer,
+  Team,
+  toFollows,
+  toGameChannels,
+  toGameDetails,
+  toGames,
+} from './sports';
 import { decodeBase64WhenApplicable, randomHex, toNumber } from '../utils/text';
 
 const CLIENT_HEADER = 'X-M3UE-Client';
@@ -23,6 +37,8 @@ const CLIENT_VALUE = 'm3u-tv';
 const AUTH_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 const EPG_BATCH_MAX = 100;
+const RECORDINGS_PAGE = 200;
+const RECORDINGS_MAX_PAGES = 20;
 
 export class ApiError extends Error {
   status?: number;
@@ -276,7 +292,7 @@ export class XtreamClient {
     return asArray<Progress>(data);
   }
 
-  async getProgress(viewerId: string, contentType: 'vod' | 'episode', streamId: number): Promise<Progress | null> {
+  async getProgress(viewerId: string, contentType: 'vod' | 'episode' | 'dvr_recording', streamId: number): Promise<Progress | null> {
     const data = await this.request<Progress | null>('get_progress', {
       params: { viewer_id: viewerId, content_type: contentType, stream_id: streamId },
     });
@@ -310,6 +326,96 @@ export class XtreamClient {
     });
   }
 
+  async getRecordings(): Promise<DvrRecording[]> {
+    const recordings = new Map<string, DvrRecording>();
+    for (let page = 0; page < RECORDINGS_MAX_PAGES; page++) {
+      const data = asArray<unknown>(
+        await this.request<unknown>('get_dvr_recordings', {
+          params: { limit: RECORDINGS_PAGE, offset: page * RECORDINGS_PAGE },
+        }),
+      );
+      for (const raw of data) {
+        const recording = toRecording(raw);
+        if (recording) recordings.set(recording.uuid, recording);
+      }
+      if (data.length < RECORDINGS_PAGE) break;
+    }
+    return [...recordings.values()];
+  }
+
+  async getRecording(uuid: string): Promise<DvrRecording | null> {
+    return toRecording(await this.request<unknown>('get_dvr_recording', { params: { recording_id: uuid } }));
+  }
+
+  async getDvrStorage(): Promise<DvrStorage> {
+    const data = await this.request<Record<string, unknown>>('get_dvr_storage');
+    return { usedBytes: toNumber(data?.used_bytes) ?? 0, quotaBytes: toNumber(data?.quota_bytes) ?? null };
+  }
+
+  async getSeriesRules(): Promise<SeriesRule[]> {
+    const data = await this.request<unknown>('list_dvr_series_rules');
+    return asArray<unknown>(data).flatMap((raw) => toSeriesRule(raw) ?? []);
+  }
+
+  async scheduleRecording(channelId: number, { title, start, end }: Programme): Promise<void> {
+    await this.request<unknown>('schedule_dvr', {
+      body: {
+        channel_id: channelId,
+        title,
+        start_time: new Date(start * 1000).toISOString(),
+        end_time: new Date(end * 1000).toISOString(),
+      },
+    });
+  }
+
+  // On any channel, with the editor's defaults for everything else.
+  async createSeriesRule(title: string): Promise<void> {
+    await this.request<unknown>('create_dvr_series_rule', { body: { title } });
+  }
+
+  async deleteSeriesRule(id: number): Promise<void> {
+    await this.request<unknown>('delete_dvr_series_rule', { body: { rule_id: id } });
+  }
+
+  async cancelRecording(uuid: string): Promise<void> {
+    await this.request<unknown>('cancel_dvr_recording', { body: { recording_id: uuid } });
+  }
+
+  async deleteRecording(uuid: string): Promise<void> {
+    await this.request<unknown>('delete_dvr_recording', { body: { recording_id: uuid } });
+  }
+
+  async getSportsGames(offer: SportsOffer, leagues: League[], from: number, to: number): Promise<Game[]> {
+    const params = { leagues: leagues.map((l) => l.id).join(','), from, to };
+    return toGames(await this.request<unknown>(offer.actions.fixtures, { params }), leagues);
+  }
+
+  // A POST, as more leagues can be listed than fit in an address.
+  async getSportsChannels(
+    offer: SportsOffer,
+    leagues: League[],
+    from: number,
+    to: number,
+  ): Promise<Map<string, GameChannel[]>> {
+    const body = { leagues: leagues.map((l) => l.id).join(','), from, to };
+    return toGameChannels(await this.request<unknown>(offer.actions.channels, { body }));
+  }
+
+  async getSportsDetails(offer: SportsOffer, game: Game): Promise<GameDetails | null> {
+    const params = { league: game.league.id, fixture: game.id };
+    return toGameDetails(await this.request<unknown>(offer.actions.details, { params }), game);
+  }
+
+  async getSportsFollows(offer: SportsOffer, viewerId: string): Promise<FollowedTeam[]> {
+    return toFollows(await this.request<unknown>(offer.actions.follows, { params: { viewer_id: viewerId } }));
+  }
+
+  async setSportsFollow(offer: SportsOffer, viewerId: string, team: Team, followed: boolean): Promise<void> {
+    await this.request<unknown>(offer.actions.toggle_follow, {
+      body: { viewer_id: viewerId, team_key: team.key, name: team.name, followed },
+    });
+  }
+
   liveUrl(streamId: number): string {
     return this.playbackUrl('live', streamId, 'm3u8');
   }
@@ -322,7 +428,7 @@ export class XtreamClient {
     return this.playbackUrl('series', episodeId, extension || 'mp4');
   }
 
-  urlFor(type: Exclude<PlayableType, 'catchup'>, streamId: number, extension?: string): string {
+  urlFor(type: Exclude<PlayableType, 'catchup' | 'recording'>, streamId: number, extension?: string): string {
     if (type === 'live') return this.liveUrl(streamId);
     if (type === 'vod') return this.movieUrl(streamId, extension);
     return this.episodeUrl(streamId, extension);
@@ -355,6 +461,8 @@ export class XtreamClient {
   }
 
   async stopStream(type: PlayableType, streamId: number): Promise<void> {
+    // A file on the editor, not a stream it holds open.
+    if (type === 'recording') return;
     const { server, username, password } = this.credentials;
     const base = server.replace(/\/player_api\.php$/i, '');
     const url = `${base}/api/tv/${encodeURIComponent(username)}/${encodeURIComponent(password)}/player-stream/stop`;

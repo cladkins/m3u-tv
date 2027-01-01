@@ -15,6 +15,8 @@ A Fire TV client for [M3U Editor](https://github.com/m3ue/m3u-editor), built for
 - Viewer switching in Settings
 - Several saved playlists, switched in Settings; one pairing code can add more than one
 - Parental controls: a PIN hides chosen categories, and those named like adult content, until it is entered
+- Recordings, when the editor's DVR is on: record a programme or a whole series from the guide or a channel, watch (also while it is still recording), resume, stop and delete
+- Sports, when the editor's Sports integration is on: a day's games with live scores, the channels showing them, leagues to pick, and teams to follow
 - Catch-up: hold Select on a channel for its earlier programmes, or pick a past one in the guide
 - Player:
   - Streams are requested through M3U Editor's In-App Player profile, and the app follows the editor's redirect to see what comes back
@@ -24,7 +26,7 @@ A Fire TV client for [M3U Editor](https://github.com/m3ue/m3u-editor), built for
   - Resume, ±10 s seek, and ±30 s skip with the remote's skip keys
   - Up/Down or Channel keys change channel during live playback
 
-Features of the Flutter app that this version doesn't have yet: DVR, multiview, sports, requests, AIOStreams, Trakt, notifications, and the non-English translations.
+Features of the Flutter app that this version doesn't have yet: Multiview, requests, AIOStreams, Trakt, notifications, and the non-English translations.
 
 ## Requirements
 
@@ -196,6 +198,7 @@ npm test
 - Credentials are stored in AsyncStorage (the app's private storage, not encrypted).
 - Keep the `@amazon-devices/*` version ranges in `package.json` as Amazon documents them (`~2.1.0` for AsyncStorage, for example). The SDK matches the written range against its own compatibility table and skips linking a library's native half when the range names a patch it doesn't know. The symptom is `NativeModule: AsyncStorage is null`; the build log shows `Skipping module lineage` and a `needs:` list without the library.
 - The Virtual Device decodes fewer formats than Fire TV hardware. Channels with Dolby AC-3 audio don't start there but play on a stick.
+- Series rules are made with the editor's defaults. Changing one (channel, which episodes, how many to keep) is done in the editor. Deleting a rule there also deletes its recordings, which the app says before it asks.
 - Catch-up streams can't be seeked in place. The player asks for the programme again from the new minute, and gathers quick presses into one request.
 - Parental controls hide content in the app. They don't protect the saved logins on the device.
 - `overrides` in `package.json` replaces vulnerable packages that Amazon's build tools pin. After changing them, run `npx react-native bundle-vega --build-type Release` and check that it completes.

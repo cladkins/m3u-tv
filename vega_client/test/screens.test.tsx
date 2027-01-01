@@ -66,6 +66,7 @@ jest.mock('../src/services/storage', () => ({
     preferences: 'p',
     playlists: 'pl',
     parentalControls: 'pc',
+    sports: 'sp',
   },
   readJson: async (key: string) => mockStorage.get(key) ?? null,
   writeJson: async (key: string, value: unknown) => void mockStorage.set(key, value),
@@ -87,12 +88,67 @@ interface Call {
 let calls: Call[] = [];
 let recent: unknown[] = [];
 let movieProgress: unknown = null;
+let features: string[] = [];
+let recordings: Array<Record<string, unknown>> = [];
+let rules: unknown[] = [];
+let games: unknown[] = [];
+let gameChannels: Record<string, unknown> = {};
+let refuse: string | null = null;
 
-function respond({ action, params }: Call): unknown {
+function respond({ action, params, body }: Call): unknown {
   switch (action) {
     case '':
       if (params.username === 'broken') return { user_info: { auth: 0 } };
-      return { user_info: { auth: 1 }, m3u_editor: { version: '1' } };
+      return {
+        user_info: { auth: 1 },
+        m3u_editor: {
+          version: '1',
+          features,
+          sports: {
+            actions: { follows: 'get_sports_follows', toggle_follow: 'toggle_sports_follow' },
+            leagues: [
+              { id: 'hockey/nhl', name: 'National Hockey League', abbreviation: 'NHL', default: true },
+              { id: 'soccer/epl', name: 'Premier League', abbreviation: 'EPL', soccer_style: true },
+            ],
+          },
+        },
+      };
+    case 'get_dvr_recordings':
+      return recordings;
+    case 'get_dvr_recording':
+      return recordings.find((x) => x.uuid === params.recording_id);
+    case 'get_dvr_storage':
+      return { used_bytes: 2 * 1024 ** 3, quota_bytes: 10 * 1024 ** 3 };
+    case 'list_dvr_series_rules':
+      return rules;
+    case 'schedule_dvr':
+      recordings = [
+        {
+          uuid: 'new',
+          title: body!.title,
+          status: 'scheduled',
+          channel_id: Number(body!.channel_id),
+          scheduled_start: body!.start_time,
+          scheduled_end: body!.end_time,
+        },
+      ];
+      return { success: true, rule_id: 1 };
+    case 'cancel_dvr_recording':
+    case 'delete_dvr_recording':
+      recordings = recordings.filter((x) => x.uuid !== body!.recording_id);
+      return { success: true };
+    case 'delete_dvr_series_rule':
+      rules = [];
+      return { success: true };
+    case 'get_sports_fixtures':
+      return { fixtures: games.filter((g) => params.leagues.split(',').includes((g as { league_id: string }).league_id)) };
+    case 'get_sports_channels':
+      return { channels: gameChannels };
+    case 'get_sports_fixture_details':
+      return { details: { events: [{ text: 'Goal by Nine', time: '1st' }] } };
+    case 'get_sports_follows':
+    case 'toggle_sports_follow':
+      return { follows: [] };
     case 'get_live_categories':
       return [{ category_id: '1', category_name: 'News' }];
     case 'get_vod_categories':
@@ -131,8 +187,13 @@ function respond({ action, params }: Call): unknown {
     case 'get_progress':
       return movieProgress;
     case 'get_epg_batch': {
-      const start = Math.floor(Date.now() / 1000) - 3 * 3600;
-      return { '2': [{ title: 'Earlier Show', start_timestamp: start, stop_timestamp: start + 3600 }] };
+      const now = Math.floor(Date.now() / 1000);
+      const show = (title: string, from: number) => ({
+        title,
+        start_timestamp: now + from * 3600,
+        stop_timestamp: now + (from + 1) * 3600,
+      });
+      return { '2': [show('Earlier Show', -3), show('On Now', -0.5), show('Later Show', 0.5)] };
     }
     default:
       return [];
@@ -155,6 +216,12 @@ beforeEach(() => {
   calls = [];
   recent = [];
   movieProgress = null;
+  features = [];
+  recordings = [];
+  rules = [];
+  games = [];
+  gameChannels = {};
+  refuse = null;
   mockEngines.length = 0;
   vega.backHandlers = [];
   vega.keyHandlers.clear();
@@ -167,6 +234,7 @@ beforeEach(() => {
     );
     const call: Call = { action: params.action ?? '', params, body: init?.body ? JSON.parse(init.body) : undefined };
     calls.push(call);
+    if (refuse === call.action) return { status: 422, text: async () => JSON.stringify({ error: 'Not today' }) };
     return { status: 200, text: async () => JSON.stringify(respond(call)) };
   });
 });
@@ -533,5 +601,229 @@ describe('parental controls', () => {
     await background();
     expect(visibleText(tree)).toContain('Home');
     expect(visibleText(tree)).not.toContain('Movie 2-0');
+  });
+});
+
+it('offers Sports and Recordings only when the editor does', async () => {
+  const tree = await render(<App />);
+  expect(visibleText(tree)).not.toContain('Sports');
+  expect(visibleText(tree)).not.toContain('Recordings');
+});
+
+describe('recordings', () => {
+  const asked = (action: string) => calls.filter((c) => c.action === action);
+
+  beforeEach(() => {
+    features = ['dvr'];
+  });
+
+  async function openGuide() {
+    const tree = await render(<App />);
+    await select(tree, 'Guide');
+    await settle(1000);
+    // Nothing is laid out here, so say which rows are in view.
+    const list = tree.root.findAll((n) => !!n.props.onViewableItemsChanged && !!n.props.data)[0];
+    await act(async () => list.props.onViewableItemsChanged({ viewableItems: list.props.data.map((item: unknown) => ({ item })) }));
+    await settle(100);
+    return tree;
+  }
+
+  it('records a later programme from the guide, marks it, and cancels it', async () => {
+    const tree = await openGuide();
+    await select(tree, 'Later Show');
+    await select(tree, 'Record');
+    expect(asked('schedule_dvr')[0].body).toMatchObject({ channel_id: '2', title: 'Later Show' });
+    expect(visibleText(tree).join()).toContain('This will be recorded');
+    pressBack();
+    await settle(100);
+    expect(visibleText(tree)).toContain('● Later Show');
+
+    await select(tree, 'Later Show');
+    await select(tree, 'Cancel recording');
+    expect(asked('cancel_dvr_recording')).toHaveLength(1);
+    expect(visibleText(tree)).toContain('Record');
+  });
+
+  it('says why the server refused', async () => {
+    refuse = 'schedule_dvr';
+    const tree = await openGuide();
+    await select(tree, 'Later Show');
+    await select(tree, 'Record');
+    expect(visibleText(tree)).toContain('Not today');
+    expect(visibleText(tree).join()).not.toContain('This will be recorded');
+  });
+
+  it('still watches what is on with one press', async () => {
+    const tree = await openGuide();
+    await select(tree, 'On Now');
+    expect(mockEngines[0].url).toContain('/live/u/p/2.m3u8');
+  });
+
+  const finished = {
+    uuid: 'done',
+    id: 31,
+    title: 'Big Match',
+    status: 'completed',
+    channel_id: 2,
+    stream_url: 'http://tv.example.com/dvr/u/p/done.mp4',
+    duration_seconds: 1000,
+    scheduled_start: '2026-01-01T10:00:00Z',
+    scheduled_end: '2026-01-01T11:00:00Z',
+  };
+
+  it('resumes a recording where it was left', async () => {
+    recordings = [finished];
+    movieProgress = { content_type: 'dvr_recording', stream_id: 31, position_seconds: 400, duration_seconds: 1000 };
+    const tree = await render(<App />);
+    await select(tree, 'Recordings');
+    await settle(100);
+    expect(visibleText(tree)).toContain('2.0 GB of 10.0 GB used');
+    await select(tree, 'Big Match');
+    await settle(100);
+    await select(tree, 'Resume');
+    expect(mockEngines[0].url).toBe(finished.stream_url);
+    await play(500);
+    await settle(10000);
+    expect(sentProgress()[0]).toMatchObject({ content_type: 'dvr_recording', stream_id: '31', position_seconds: '500' });
+  });
+
+  it('deletes one only after asking', async () => {
+    recordings = [finished];
+    const tree = await render(<App />);
+    await select(tree, 'Recordings');
+    await settle(100);
+    await select(tree, 'Big Match');
+    await settle(100);
+    await select(tree, 'Delete');
+    expect(asked('delete_dvr_recording')).toHaveLength(0);
+    await select(tree, 'Delete');
+    await settle(100);
+    expect(asked('delete_dvr_recording')).toHaveLength(1);
+    expect(visibleText(tree)).not.toContain('Big Match');
+  });
+
+  it('warns that the recordings of a series go with its rule', async () => {
+    rules = [{ id: 4, series_title: 'Weekly', recording_count: 3 }];
+    const tree = await render(<App />);
+    await select(tree, 'Recordings');
+    await settle(100);
+    // The second "Series" is the tab on this page; the first is in the sidebar.
+    await select(tree, 'Series', 1);
+    await select(tree, 'Weekly');
+    expect(visibleText(tree).join()).toContain('Its 3 recordings are deleted too');
+    await select(tree, 'Keep it');
+    expect(asked('delete_dvr_series_rule')).toHaveLength(0);
+  });
+
+  it('hides recordings from locked channels', async () => {
+    recordings = [finished];
+    const controls = { enabled: true, salt: 's', hash: 'h', locked: { one: { live: ['1'] } } };
+    mockStorage.set('pc', controls);
+    mockStorage.set('pl', {
+      activeId: 'one',
+      playlists: [{ id: 'one', credentials: { server: 'http://tv.example.com', username: 'u', password: 'p' } }],
+    });
+    const tree = await render(<App />);
+    await select(tree, 'Recordings');
+    await settle(100);
+    expect(visibleText(tree)).not.toContain('Big Match');
+  });
+});
+
+describe('sports', () => {
+  const team = (id: string) => ({ id, display_name: `Team ${id}`, short_name: id });
+  const game = (id: string, over = {}) => ({
+    id,
+    league_id: 'hockey/nhl',
+    start: new Date(Date.now() + 600_000).toISOString(),
+    state: 'live',
+    status_detail: '2nd 12:34',
+    home: { team: team(`Home${id}`), score: '1' },
+    away: { team: team(`Away${id}`), score: '2' },
+    ...over,
+  });
+
+  beforeEach(() => {
+    features = ['sports'];
+    games = [game('1'), game('2', { state: 'finished', status_detail: 'Final/OT' })];
+    gameChannels = { 'hockey/nhl:1': [{ stream_id: 2, program_title: 'NHL Hockey' }] };
+  });
+
+  async function openSports() {
+    const tree = await render(<App />);
+    await select(tree, 'Sports');
+    await settle(1000);
+    return tree;
+  }
+
+  it('plays a game on its only channel', async () => {
+    const tree = await openSports();
+    const text = visibleText(tree);
+    expect(text).toContain('2nd 12:34');
+    expect(text).toContain('1 channel');
+    await select(tree, 'Team Away1');
+    expect(mockEngines[0].url).toContain('/live/u/p/2.m3u8');
+  });
+
+  it('offers the channels when there are several', async () => {
+    gameChannels = { 'hockey/nhl:1': [{ stream_id: 1 }, { stream_id: 2 }] };
+    const tree = await openSports();
+    await select(tree, 'Team Away1');
+    await settle(100);
+    expect(mockEngines).toHaveLength(0);
+    expect(visibleText(tree).join()).toContain('Goal by Nine');
+    await select(tree, 'CNN');
+    expect(mockEngines[0].url).toContain('/live/u/p/2.m3u8');
+  });
+
+  it('follows a team and lists its games under My teams', async () => {
+    const tree = await openSports();
+    await longPress(tree, 'Team Away2');
+    await settle(100);
+    await select(tree, 'Follow Away2');
+    expect(calls.find((c) => c.action === 'toggle_sports_follow')?.body).toMatchObject({
+      team_key: 'hockey/nhl:Away2',
+      followed: 'true',
+    });
+    pressBack();
+    await settle(100);
+    await select(tree, 'My teams');
+    await settle(1000);
+    expect(visibleText(tree)).toContain('Team Away2');
+    expect(visibleText(tree)).not.toContain('Team Away1');
+  });
+
+  it('asks for scores again only while the page is open', async () => {
+    const tree = await openSports();
+    const loads = () => calls.filter((c) => c.action === 'get_sports_fixtures').length;
+    expect(loads()).toBe(1);
+    await settle(61_000);
+    expect(loads()).toBe(2);
+    expect(calls.filter((c) => c.action === 'get_sports_channels')).toHaveLength(1);
+    await select(tree, 'Team Away1');
+    await settle(200_000);
+    expect(loads()).toBe(2);
+  });
+
+  it('asks once for the day stopped on, not each one passed', async () => {
+    const tree = await openSports();
+    calls = [];
+    for (let i = 0; i < 4; i++) await select(tree, '▶');
+    await settle(1000);
+    expect(calls.filter((c) => c.action === 'get_sports_fixtures')).toHaveLength(1);
+  });
+
+  it('lists the leagues chosen', async () => {
+    games = [game('3', { league_id: 'soccer/epl' })];
+    const tree = await openSports();
+    expect(visibleText(tree)).toContain('No games this day.');
+    await select(tree, 'Choose leagues');
+    await select(tree, 'Premier League');
+    pressBack();
+    await settle(1000);
+    expect(visibleText(tree)).toContain('Team Home3');
+    expect(mockStorage.get([...mockStorage.keys()].find((k) => k.startsWith('sp:'))!)).toMatchObject({
+      leagues: ['hockey/nhl', 'soccer/epl'],
+    });
   });
 });
